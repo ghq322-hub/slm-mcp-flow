@@ -25,3 +25,51 @@ def test_cors_origin_list_parses_comma_separated(monkeypatch):
         "https://app.example.com",
         "https://admin.example.com",
     ]
+
+
+def _set_production_compliant(monkeypatch):
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    monkeypatch.setattr(settings, "JWT_SECRET", "a-strong-random-secret-at-least-32-bytes-long")
+    monkeypatch.setattr(settings, "ANONYMOUS_ALLOWED", False)
+    monkeypatch.setattr(settings, "CORS_ORIGINS", "https://app.example.com")
+    monkeypatch.setattr(settings, "OIDC_ENABLED", True)
+    monkeypatch.setattr(settings, "OIDC_VERIFY_SIGNATURE", True)
+
+
+def test_development_returns_no_violations():
+    assert settings.is_production is False
+    assert settings.security_violations() == []
+
+
+def test_production_flags_placeholder_secret(monkeypatch):
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    monkeypatch.setattr(settings, "JWT_SECRET", DEV_DEFAULT_JWT_SECRET)
+    assert any("JWT_SECRET" in p for p in settings.security_violations())
+
+
+def test_production_flags_anonymous(monkeypatch):
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    monkeypatch.setattr(settings, "ANONYMOUS_ALLOWED", True)
+    assert any("匿名" in p for p in settings.security_violations())
+
+
+def test_production_flags_wildcard_cors(monkeypatch):
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    monkeypatch.setattr(settings, "CORS_ORIGINS", "*")
+    assert settings.cors_allows_wildcard is True
+    assert any("CORS" in p for p in settings.security_violations())
+
+
+def test_production_flags_oidc_disabled_and_verify_off(monkeypatch):
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    monkeypatch.setattr(settings, "OIDC_ENABLED", False)
+    monkeypatch.setattr(settings, "OIDC_VERIFY_SIGNATURE", False)
+    problems = settings.security_violations()
+    assert any("OIDC" in p for p in problems)
+    assert any("验签" in p for p in problems)
+
+
+def test_production_compliant_has_no_violations(monkeypatch):
+    _set_production_compliant(monkeypatch)
+    assert settings.is_production is True
+    assert settings.security_violations() == []

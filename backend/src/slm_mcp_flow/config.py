@@ -12,6 +12,12 @@ DEV_DEFAULT_JWT_SECRET = "dev-insecure-change-me"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
+    # 运行环境：development（本地演示，允许不安全默认值，仅告警）/
+    # production（生产，不安全默认值直接阻断启动）。
+    APP_ENV: str = "development"
+    # 是否在响应上写入基础安全响应头（X-Content-Type-Options / X-Frame-Options / Referrer-Policy）
+    SECURITY_HEADERS_ENABLED: bool = True
+
     DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/slm_mcp_flow"
     REDIS_URL: str = "redis://localhost:6379/0"
     QDRANT_URL: str = "http://localhost:6333"
@@ -98,6 +104,34 @@ class Settings(BaseSettings):
     def using_default_jwt_secret(self) -> bool:
         """是否仍在使用开发占位 JWT 密钥（生产部署必须为 False）。"""
         return self.JWT_SECRET == DEV_DEFAULT_JWT_SECRET
+
+    @property
+    def is_production(self) -> bool:
+        return self.APP_ENV.strip().lower() == "production"
+
+    @property
+    def cors_allows_wildcard(self) -> bool:
+        return any(origin.strip() == "*" for origin in self.cors_origin_list)
+
+    def security_violations(self) -> list[str]:
+        """返回生产环境下不允许的不安全配置项；空列表表示合规。
+
+        开发环境（APP_ENV=development）不做阻断，仅在启动时输出告警。
+        """
+        if not self.is_production:
+            return []
+        problems: list[str] = []
+        if self.using_default_jwt_secret:
+            problems.append("JWT_SECRET 仍为开发占位值，生产必须替换为随机长串（建议 >=32 字节）")
+        if self.ANONYMOUS_ALLOWED:
+            problems.append("ANONYMOUS_ALLOWED=true 允许匿名访问，生产必须关闭并启用 OIDC")
+        if self.cors_allows_wildcard:
+            problems.append("CORS_ORIGINS 包含通配源 '*'，生产必须列出实际前端来源域名")
+        if not self.OIDC_ENABLED:
+            problems.append("OIDC_ENABLED=false，生产环境必须启用 OIDC 登录")
+        if not self.OIDC_VERIFY_SIGNATURE:
+            problems.append("OIDC_VERIFY_SIGNATURE=false 跳过 id_token 验签，生产必须保持开启")
+        return problems
 
 
 settings = Settings()

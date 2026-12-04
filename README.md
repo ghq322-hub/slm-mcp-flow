@@ -82,8 +82,17 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate
 pip install -e .
 # 先自行启动 postgres / redis / qdrant，并按 backend/.env 调整连接串
+# 执行数据库迁移（生产环境以此为准；开发兜底自动建表仅便于本地联调）
+alembic upgrade head
 uvicorn slm_mcp_flow.main:app --host 0.0.0.0 --port 8080 --reload
 ```
+
+> 数据库迁移由 Alembic 管理：新增/修改模型后生成增量 revision（`alembic revision --autogenerate -m "..."`），
+> 升级 `alembic upgrade head`，回滚 `alembic downgrade -1`。禁止手改已上线表结构。
+
+**依赖锁定**：生产安装建议使用锁定文件。在 Linux / CI 环境执行 `pip-compile pyproject.toml -o requirements-lock.txt`
+生成锁文件，镜像内 `pip install -r requirements-lock.txt`。锁文件不要在 Windows 本地生成后提交——
+`pywin32` 等 `sys_platform=='win32'` 专属依赖会被无条件锁入，导致 Linux 镜像构建失败。
 
 ### 前端
 

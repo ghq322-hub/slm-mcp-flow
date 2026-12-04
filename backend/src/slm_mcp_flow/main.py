@@ -27,6 +27,7 @@ from slm_mcp_flow.mcp_gateway.manager import mcp_manager
 from slm_mcp_flow.utils.logger import logger, setup_logging
 
 setup_logging()
+# 开发兜底：首次本地启动自动建表；生产环境以 Alembic 迁移为准（`alembic upgrade head`）。
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="SLM MCP Flow", version="0.3.0")
@@ -38,6 +39,17 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def apply_security_headers(request: Request, call_next):
+    """在响应上写入基础安全响应头，可经 SECURITY_HEADERS_ENABLED 关闭。"""
+    response = await call_next(request)
+    if settings.SECURITY_HEADERS_ENABLED:
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+    return response
 
 app.include_router(health_router)
 app.include_router(auth_router, prefix="/api")
@@ -84,6 +96,11 @@ def health():
 
 @app.on_event("startup")
 def startup():
+    violations = settings.security_violations()
+    if violations:
+        for item in violations:
+            logger.error("insecure_production_config", detail=item)
+        raise RuntimeError("生产环境存在不安全配置，拒绝启动：" + "；".join(violations))
     _emit_security_warnings()
     db = SessionLocal()
     try:
