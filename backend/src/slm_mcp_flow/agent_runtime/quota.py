@@ -71,7 +71,7 @@ async def _incr(key: str, ttl: int) -> int:
 
 
 async def _check_sliding_rate(tenant: str, limit: int) -> None:
-    """60s 滑动窗口：清理窗口外成员后计数，未超限则记录本次请求。"""
+    """60s 滑动窗口：清理窗口外成员、计入本次请求后计数，超限 429。"""
     if limit < 0:
         return
     key = _rate_key(tenant)
@@ -79,10 +79,10 @@ async def _check_sliding_rate(tenant: str, limit: int) -> None:
     cutoff = now - _RATE_WINDOW_SECONDS
     pipe = redis_client.pipeline()
     pipe.zremrangebyscore(key, 0, cutoff)
-    pipe.zcard(key)
     pipe.zadd(key, {f"{now}:{secrets.token_hex(4)}": now})
+    pipe.zcard(key)
     pipe.expire(key, _RATE_WINDOW_SECONDS + 5)
-    _, count, _, _ = await pipe.execute()
+    _, _, count, _ = await pipe.execute()
     if count > limit:
         raise HTTPException(status_code=429, detail="rate limit exceeded, retry later")
 

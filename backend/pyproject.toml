@@ -25,6 +25,12 @@ dependencies = [
   "alembic>=1.13.0"
 ]
 
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+  "pytest-asyncio>=0.23.0",
+]
+
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
@@ -33,6 +39,9 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
 markers = [
   "unit: 纯逻辑/桩层单元测试，不依赖外部中间件",
   "integration: 集成测试，依赖数据库/Redis/Qdrant 等外部服务",

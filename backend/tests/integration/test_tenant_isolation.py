@@ -3,11 +3,12 @@
 # you may not use this file except in compliance with the License.
 # See the LICENSE file in the project root for license information.
 
-"""跨租户数据隔离集成测试（SQLite 内存库，真实 SQLAlchemy 查询链）。
+"""跨租户数据隔离集成测试（数据层真实 SQLAlchemy 查询链）。
 
-覆盖计划 1.1.5：A 租户不可读 B 租户的 MCP 服务、审计、用量、授权、工作流模板。
-HTTP 层 403/404 与不泄露存在性由完整 Web 集成测试（CI 中间件环境）补充；
-这里锁定数据层按 ``tenant_id`` 过滤后互不可见。
+夹具按环境探测 ``TEST_DATABASE_URL``：有则连真实 PostgreSQL，无则回退 SQLite
+内存库。覆盖计划 1.1.5：A 租户不可读 B 租户的 MCP 服务、审计、用量、授权、
+工作流模板。HTTP 层 403/404 与不泄露存在性由完整 Web 集成测试（CI 中间件
+环境）补充；这里锁定数据层按 ``tenant_id`` 过滤后互不可见。
 """
 import pytest
 

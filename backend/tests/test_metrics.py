@@ -18,7 +18,30 @@ def _session():
     return sessionmaker(bind=engine)()
 
 
+class _BrokenRedis:
+    """单元测试占位：所有 Redis 操作抛错，强制 metrics 走进程内兜底字典。
+
+    避免真实 Redis 中的失败计数/活跃告警键跨用例残留，保证单元测试与中间件无关。
+    """
+
+    async def incr(self, *a, **k):
+        raise RuntimeError("unit test: redis unavailable")
+
+    async def get(self, *a, **k):
+        raise RuntimeError("unit test: redis unavailable")
+
+    async def set(self, *a, **k):
+        raise RuntimeError("unit test: redis unavailable")
+
+    async def delete(self, *a, **k):
+        raise RuntimeError("unit test: redis unavailable")
+
+    async def expire(self, *a, **k):
+        raise RuntimeError("unit test: redis unavailable")
+
+
 def _reset_state():
+    metrics.redis_client = _BrokenRedis()
     metrics._local_consecutive.clear()
     metrics._local_active.clear()
 
