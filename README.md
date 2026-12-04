@@ -125,6 +125,7 @@ npm audit --omit=dev           # 前端生产 dependencies（dev 工具链告警
 
 ## 生产部署加固清单（上线前必做）
 
+> 完整拓扑、安装、备份恢复与升级回滚步骤见 [`docs/production-deployment.md`](docs/production-deployment.md)。
 > 下列项对应 `backend/.env` 配置；启动时若仍使用开发默认值，后端会在日志输出 `insecure_default_jwt_secret` / `anonymous_access_enabled` 告警。
 
 1. **覆盖 JWT 会话密钥**：把 `JWT_SECRET` 换成随机长串（建议 ≥32 字节，如 `openssl rand -hex 32`），切勿保留 `dev-insecure-change-me`；否则内部会话令牌可被伪造。

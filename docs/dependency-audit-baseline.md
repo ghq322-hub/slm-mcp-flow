@@ -6,8 +6,8 @@
 
 - 命令：`pip-audit`
 - 结果：当前已装环境**未发现已知漏洞**（No known vulnerabilities found）。
-- 说明：后端锁定文件 `requirements-lock.txt` 尚未在 Linux/CI 环境生成（见 README 依赖锁定约定）；
-  生产 Python 3.11 锁定依赖树需在 lock 生成后于 CI 复扫，本基线仅反映当前开发环境。
+- 说明：后端锁定文件 `requirements-lock.txt` 已在 Linux/Python 3.11 环境由 `pip-compile` 生成；
+  生产安装 `pip install -r requirements-lock.txt`，并在 CI 对锁定树复扫。锁文件须在 Linux/CI 重新生成，勿在 Windows 本地产出（会混入 `pywin32` 等 win32 专属依赖）。
 
 ## 前端（npm audit）
 

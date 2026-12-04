@@ -21,12 +21,12 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install backend and test tooling
-        run: pip install -e ./backend pytest pip-audit
+        run: pip install -e ./backend pytest pytest-asyncio pip-audit
       - name: Run unit tests (exclude integration)
         working-directory: backend
         env:
           PYTHONPATH: src
-        run: pytest -m unit -q
+        run: pytest -m "not integration" -q
       - name: Audit backend dependencies
         run: pip-audit
 
