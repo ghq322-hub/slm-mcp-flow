@@ -70,6 +70,7 @@
 
 ## 五、关联文档
 
+- 生产就绪与商业化补齐计划（可执行任务拆解）：[`docs/production-readiness-plan.md`](production-readiness-plan.md)
 - 闭源包对接契约：[`docs/enterprise-extension-contract.md`](enterprise-extension-contract.md)
 - POC 案例模板：[`docs/case-study-template.md`](case-study-template.md)
 - 版本更新记录：[`CHANGELOG.md`](../CHANGELOG.md)
