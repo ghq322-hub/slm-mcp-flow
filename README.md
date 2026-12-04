@@ -102,6 +102,27 @@ npm install
 npm run dev
 ```
 
+### 测试与依赖审计
+
+```bash
+# 后端：默认只跑单元测试（排除 integration）；集成测试需 PG/Redis/Qdrant
+cd backend
+pytest -m unit -q
+pytest -m integration -q
+
+# 前端：Vitest 单元测试 + 生产构建
+cd frontend
+npm test
+npm run build
+
+# 依赖漏洞扫描
+pip-audit                      # 后端
+npm audit --omit=dev           # 前端生产 dependencies（dev 工具链告警不进生产包）
+```
+
+> 测试按 `unit` / `integration` 划分 marker；集成夹具与待补链路见
+> `backend/tests/integration/README.md`。CI 门禁定义在 `.github/workflows/ci.yml`。
+
 ## 生产部署加固清单（上线前必做）
 
 > 下列项对应 `backend/.env` 配置；启动时若仍使用开发默认值，后端会在日志输出 `insecure_default_jwt_secret` / `anonymous_access_enabled` 告警。

@@ -1,0 +1,101 @@
+# Copyright 2026 slm-mcp-flow contributors
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# See the LICENSE file in the project root for license information.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-unit:
+    name: backend unit tests + audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install backend and test tooling
+        run: pip install -e ./backend pytest pip-audit
+      - name: Run unit tests (exclude integration)
+        working-directory: backend
+        env:
+          PYTHONPATH: src
+        run: pytest -m unit -q
+      - name: Audit backend dependencies
+        run: pip-audit
+
+  frontend:
+    name: frontend test + build + audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Run frontend tests
+        working-directory: frontend
+        run: npm test
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+      - name: Audit production dependencies (high/critical blocks)
+        # dev 工具链（vitest/vite/esbuild/tinypool）已知告警见 docs 基线，
+        # 不进入生产浏览器包；这里只对生产 dependencies 做高危阻断。
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+
+  backend-integration:
+    name: backend integration tests
+    runs-on: ubuntu-latest
+    # 真实 PG/Redis/Qdrant 链路用例在该 job 运行；无中间件环境时可先 continue-on-error。
+    continue-on-error: true
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: slm_mcp_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready -U postgres -d slm_mcp_flow
+          --health-interval 10s --health-timeout 5s --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+      qdrant:
+        image: qdrant/qdrant
+        ports:
+          - 6333:6333
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install backend and test tooling
+        run: pip install -e ./backend pytest
+      - name: Run integration tests
+        working-directory: backend
+        env:
+          PYTHONPATH: src
+          DATABASE_URL: postgresql://postgres:postgres@postgres:5432/slm_mcp_flow
+          REDIS_URL: redis://redis:6379/0
+          QDRANT_URL: http://qdrant:6333
+          TEST_REDIS_URL: redis://redis:6379/0
+        run: pytest -m integration -q
