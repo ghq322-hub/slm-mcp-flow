@@ -76,7 +76,7 @@
 
 | # | 任务 | 落点 / 动作 | 验收标准 | 量级 | 依赖 |
 |---|------|------------|----------|------|------|
-| 1.4.1 | 测试环境编排 | 用 docker-compose 起临时 PostgreSQL / Redis / Qdrant，提供 pytest 夹具（会话级容器 + 清理）；划分 `unit` / `integration` marker，可分别运行 | `pytest -m unit` 不依赖中间件；`pytest -m integration` 跑真实依赖；本地与 CI 均可复现 | L | 1.2.1 |
+| 1.4.1 | 测试环境编排 | 用 docker-compose 起临时 PostgreSQL / Redis / Qdrant，提供 pytest 夹具（会话级容器 + 清理）；划分 `unit` / `integration` marker，可分别运行 | `pytest -m "not integration"` 不依赖中间件；`pytest -m integration` 跑真实依赖；本地与 CI 均可复现 | L | 1.2.1 |
 | 1.4.2 | 核心链路集成用例 | 覆盖：注册 MCP 服务→工具发现→任务运行 SSE 闭环→审计落库→快照恢复；RBAC 授权/降级；配额超限 429；工作流模板发布与试运行；告警聚合 | 上述链路在真实 PG/Redis/Qdrant 下通过；断言落库记录与 SSE 事件。已落地：隔离/审计/工作流/快照/配额限流；SSE 闭环与嵌入检索待手工 E2E | L | 1.4.1 |
 | 1.4.3 | 前端测试框架 | 引入 Vitest + React Testing Library；覆盖 `lib/auth`、`lib/tenant`、`lib/api` 拦截器与关键页面状态；补 `test` 脚本 | `npm test` 可运行；核心工具函数有覆盖；CI 跑前端测试 | M | — |
 | 1.4.4 | 质量门禁 | CI 流水线：后端 unit + integration、前端 test + build、依赖审计、lint/格式化（如有）；失败阻断合并 | 主分支流水线全绿；新增改动必须过门禁 | M | 1.4.1, 1.4.3 |
