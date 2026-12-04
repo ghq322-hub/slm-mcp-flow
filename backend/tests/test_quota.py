@@ -2,8 +2,8 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from mcflow.agent_runtime.quota import resolve_limits
-from mcflow.db.models import Base, TenantQuota
+from slm_mcp_flow.agent_runtime.quota import resolve_limits
+from slm_mcp_flow.db.models import Base, TenantQuota
 
 
 def _session():

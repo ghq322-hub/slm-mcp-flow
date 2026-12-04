@@ -1,4 +1,4 @@
-# mcflow — MCP Agent 编排框架（Phase 1 + 增强版 + Phase 3 生态商业化）
+# slm-mcp-flow — MCP Agent 编排框架（Phase 1 + 增强版 + Phase 3 生态商业化）
 
 > 当前版本 **0.3.0**（2026-12-04）；版本变更与新增/修复记录见 [`CHANGELOG.md`](CHANGELOG.md)。
 >
@@ -25,13 +25,13 @@ Phase 3 进一步提供**可插拔插件体系（自定义校验器 / 成本策�
 ## 目录结构
 
 ```
-mcflow/
+slm-mcp-flow/
 ├── docker-compose.yml
 ├── .env.example
 ├── backend/
 │   ├── Dockerfile
 │   ├── pyproject.toml
-│   └── src/mcflow/
+│   └── src/slm_mcp_flow/
 │       ├── main.py                 # FastAPI 入口：CORS、异常处理、路由注册、启动种子角色
 │       ├── config.py               # 配置中心（重试、单价、连接池、OIDC/JWT）
 │       ├── rbac.py                # RBAC 服务：按租户解析角色与工具授权
@@ -82,7 +82,7 @@ python -m venv .venv
 # Windows: .venv\Scripts\activate
 pip install -e .
 # 先自行启动 postgres / redis / qdrant，并按 backend/.env 调整连接串
-uvicorn mcflow.main:app --host 0.0.0.0 --port 8080 --reload
+uvicorn slm_mcp_flow.main:app --host 0.0.0.0 --port 8080 --reload
 ```
 
 ### 前端
@@ -110,14 +110,14 @@ npm run dev
 
 ## 三、演示流程：注册 filesystem MCP 并让 Agent 读文件
 
-1. 准备一个测试目录，例如 `/tmp/mcflow-files`（Windows 可用 `C:\tmp\mcflow-files`），放一个 `hello.txt`。
+1. 准备一个测试目录，例如 `/tmp/slm-mcp-flow-files`（Windows 可用 `C:\tmp\slm-mcp-flow-files`），放一个 `hello.txt`。
 
 2. 打开前端「MCP 管理」，注册一个 stdio 类型服务：
 
    - 名称：`filesystem`
    - 传输方式：`stdio`
    - 命令：`npx`
-   - 参数：`-y,@modelcontextprotocol/server-filesystem,C:\tmp\mcflow-files`
+   - 参数：`-y,@modelcontextprotocol/server-filesystem,C:\tmp\slm-mcp-flow-files`
    - 工具白名单：留空（全部放行）
 
    等价的 API 请求：
@@ -131,7 +131,7 @@ curl -X POST http://localhost:8080/api/mcp-servers \
     "transport_type": "stdio",
     "config": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\tmp\\mcflow-files"],
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\tmp\\slm-mcp-flow-files"],
       "env": {}
     },
     "allowed_tools": null
@@ -194,7 +194,7 @@ curl -X POST http://localhost:8080/api/mcp-servers \
 ### 6.5 本轮增强：Redis 会话、配额限流、DAG 引擎、SLA 监控
 
 **状态/会话外置 Redis**
-- 任务快照、OIDC `state`、登录会话统一走 Redis 命名空间（`mcflow:task_snapshot:` / `mcflow:oidc:state:` / `mcflow:session:`）。
+- 任务快照、OIDC `state`、登录会话统一走 Redis 命名空间（`slm_mcp_flow:task_snapshot:` / `slm_mcp_flow:oidc:state:` / `slm_mcp_flow:session:`）。
 - 会话带 jti 落 Redis，`/api/auth/logout` 删除会话完成吊销；旧的进程内 state 缓存已移除。
 
 **租户配额与限流**
@@ -214,7 +214,7 @@ curl -X POST http://localhost:8080/api/mcp-servers \
 **SLA 指标与告警**
 - 每次工具调用记录耗时与状态（success / error / timeout / degraded / permission）落 `tool_metrics`；超时记 critical、普通失败记 warn、慢调用（超过 `SLA_SLOW_MS`）记 warn，写入 `alert_records`。
 - 失败聚合告警：按 `(租户, 服务, 工具)` 统计连续失败次数，达 `FAILURE_ALERT_THRESHOLD`（默认 3）才生成一条聚合告警；未恢复前同键只更新该告警的连续次数、不逐条刷屏；成功调用后计数清零。慢调用仍逐条记录。
-- 跨副本共享：连续失败计数与活跃聚合告警 id 存 Redis（`mcflow:alert:fail:` / `mcflow:alert:active:`），多副本共享同一份状态；Redis 不可用时回退进程内字典兜底，不阻断主流程。
+- 跨副本共享：连续失败计数与活跃聚合告警 id 存 Redis（`slm_mcp_flow:alert:fail:` / `slm_mcp_flow:alert:active:`），多副本共享同一份状态；Redis 不可用时回退进程内字典兜底，不阻断主流程。
 - 接口：`GET /api/monitoring/metrics`、`GET /api/monitoring/alerts?only_unacked=`、`POST /api/monitoring/alerts/{id}/ack`。
 - stdio 进程监管抽象 `mcp_gateway/stdio_supervisor.py`：`local` 为进程内子进程（默认）；`sidecar` 通过 HTTP 调用独立 sidecar 服务（`MCP_SIDECAR_URL`），约定 `POST /servers` 拉起、`DELETE /servers/{id}` 回收，由 `MCP_STDIO_MODE` 切换。连接层 `server_conn.py` 在 sidecar 模式下不拉起本地子进程，而是用 sidecar 返回的远程 endpoint 经 SSE 接入；sidecar 侧需把 stdio 能力桥接为 SSE/HTTP 端点。
 - 健康检查与自动重启：后台协程按 `HEALTH_CHECK_INTERVAL` 周期 `ping` 各连接，失败后经 supervisor 重新拉起并重建连接；单连接重启次数达 `HEALTH_CHECK_MAX_RESTART` 后置为 `error`。开关与阈值见 `HEALTH_CHECK_ENABLED / HEALTH_CHECK_INTERVAL / HEALTH_CHECK_MAX_RESTART`。
@@ -286,7 +286,7 @@ curl -X POST http://localhost:8080/api/mcp-servers \
 **自定义成本策略**：计价策略可替换；默认策略按全局输入/输出单价计算。企业版可注册分级定价、按工具加价、包月抵扣等策略并设为默认。
 
 ```python
-from mcflow.agent_runtime.plugins import (
+from slm_mcp_flow.agent_runtime.plugins import (
     ValidationContext, register_validator, register_cost_strategy,
 )
 
@@ -326,7 +326,7 @@ register_cost_strategy(FlatStrategy(), default=True)
 
 > 专属技术支持为商业授权项，不包含在开源代码内；`ENTERPRISE_SUPPORT_PLAN` 仅记录授权档位。
 
-**企业版加载骨架**（`agent_runtime/enterprise.py`）：把 `ENTERPRISE_*` 开关映射为能力清单；约定闭源扩展包名 `mcflow_enterprise`，开启企业版后尝试导入，缺失或初始化异常时静默回退社区版、不阻断启动。`GET /api/enterprise/features` 返回当前版本（community/enterprise）、各能力开关与闭源包是否已加载。开源侧只保留探测与兜底，商业增强实现随闭源包交付。闭源包对接的开关契约、加载兜底行为与钩子注册点见 [`docs/enterprise-extension-contract.md`](docs/enterprise-extension-contract.md)。
+**企业版加载骨架**（`agent_runtime/enterprise.py`）：把 `ENTERPRISE_*` 开关映射为能力清单；约定闭源扩展包名 `slm_mcp_flow_enterprise`，开启企业版后尝试导入，缺失或初始化异常时静默回退社区版、不阻断启动。`GET /api/enterprise/features` 返回当前版本（community/enterprise）、各能力开关与闭源包是否已加载。开源侧只保留探测与兜底，商业增强实现随闭源包交付。闭源包对接的开关契约、加载兜底行为与钩子注册点见 [`docs/enterprise-extension-contract.md`](docs/enterprise-extension-contract.md)。
 
 ### 9.3 POC 公开案例
 

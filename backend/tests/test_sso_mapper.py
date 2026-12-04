@@ -1,9 +1,9 @@
 """SSO 身份映射扩展点：默认映射器、注册表回退与归一化身份测试。"""
 import pytest
 
-from mcflow.config import settings
-from mcflow.security import sso
-from mcflow.security.sso import DefaultClaimsMapper, SSOIdentity
+from slm_mcp_flow.config import settings
+from slm_mcp_flow.security import sso
+from slm_mcp_flow.security.sso import DefaultClaimsMapper, SSOIdentity
 
 
 def setup_function(_):

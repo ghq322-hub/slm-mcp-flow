@@ -1,5 +1,5 @@
 """Phase 1 基础测试占位：后续补充连接管理与脱敏单测。"""
-from mcflow.utils.security import sanitize
+from slm_mcp_flow.utils.security import sanitize
 
 
 def test_sanitize_redacts_sensitive_keys():

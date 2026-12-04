@@ -1,5 +1,5 @@
 """配置安全默认值：JWT 默认密钥识别与 CORS 来源解析测试。"""
-from mcflow.config import DEV_DEFAULT_JWT_SECRET, settings
+from slm_mcp_flow.config import DEV_DEFAULT_JWT_SECRET, settings
 
 
 def test_default_jwt_secret_is_flagged_as_insecure():

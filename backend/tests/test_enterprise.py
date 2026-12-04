@@ -2,8 +2,8 @@
 import sys
 from pathlib import Path
 
-import mcflow.agent_runtime.enterprise as ent
-from mcflow.config import settings
+import slm_mcp_flow.agent_runtime.enterprise as ent
+from slm_mcp_flow.config import settings
 
 _ENTERPRISE_DIR = Path(__file__).resolve().parents[2] / "enterprise"
 
@@ -13,7 +13,7 @@ def _purge_closed_source_package() -> None:
     path = str(_ENTERPRISE_DIR)
     if path in sys.path:
         sys.path.remove(path)
-    for key in [k for k in sys.modules if k == "mcflow_enterprise" or k.startswith("mcflow_enterprise.")]:
+    for key in [k for k in sys.modules if k == "slm_mcp_flow_enterprise" or k.startswith("slm_mcp_flow_enterprise.")]:
         sys.modules.pop(key, None)
 
 
@@ -66,7 +66,7 @@ def test_enabled_features_map_to_enterprise(monkeypatch):
 def test_missing_closed_source_package_falls_back(monkeypatch):
     monkeypatch.setattr(settings, "ENTERPRISE_EDITION", True)
     _purge_closed_source_package()
-    # 约定包 mcflow_enterprise 在开源环境必然缺失，应静默回退 None，不抛异常
+    # 约定包 slm_mcp_flow_enterprise 在开源环境必然缺失，应静默回退 None，不抛异常
     assert ent.load_enterprise_extension() is None
     summary = ent.features_summary()
     assert summary["enterprise_extension_loaded"] is False

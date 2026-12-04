@@ -1,4 +1,4 @@
-from mcflow.agent_runtime.billing import calc_cost, sum_cost
+from slm_mcp_flow.agent_runtime.billing import calc_cost, sum_cost
 
 
 def test_calc_cost_nonnegative():

@@ -1,7 +1,7 @@
-mcflow
-Copyright 2026 mcflow contributors
+slm-mcp-flow
+Copyright 2026 slm-mcp-flow contributors
 
-This product includes software developed by the mcflow project
+This product includes software developed by the slm-mcp-flow project
 (MCP Agent orchestration framework), licensed under the Apache License,
 Version 2.0. See the LICENSE file for the full license text.
 
@@ -64,7 +64,7 @@ Copyleft / special-license notes (review before commercial release)
   legal counsel before distribution.
 - Some transitive dependencies carry file-level or weak copyleft terms
   (e.g. MPL-2.0: certifi, orjson; CNRI-Python exception: regex). These
-  do not propagate to mcflow's own source under normal use, but the full
+  do not propagate to slm-mcp-flow's own source under normal use, but the full
   locked dependency tree should be reviewed per release.
 - No direct dependency under a strong copyleft (GPL/AGPL) term is declared
   in the manifests above.

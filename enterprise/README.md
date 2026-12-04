@@ -1,13 +1,13 @@
 # `enterprise/` — 闭源扩展包骨架（不随开源仓库分发）
 
-本目录存放企业版闭源包 `mcflow_enterprise` 的**对接骨架与占位**，用于明确加载点、
+本目录存放企业版闭源包 `slm_mcp_flow_enterprise` 的**对接骨架与占位**，用于明确加载点、
 分区结构与 License 校验接口契约。**正式商业实现独立打包交付，不进入开源发行包。**
 
 ## 目录结构
 
 ```
 enterprise/
-└── mcflow_enterprise/
+└── slm_mcp_flow_enterprise/
     ├── __init__.py          # 包元信息 + register(app) 挂载钩子位
     ├── license.py           # License 校验占位（待接入真实签发/验签）
     ├── sla/                 # 企业级 SLA 保障实现位
@@ -18,10 +18,10 @@ enterprise/
 
 ## 与开源侧的对接关系
 
-- 开源加载点：`mcflow.agent_runtime.enterprise.load_enterprise_extension()`，
-  约定导入名 `mcflow_enterprise`；开启 `ENTERPRISE_EDITION` 后尝试导入，缺失或异常时回退社区版。
+- 开源加载点：`slm_mcp_flow.agent_runtime.enterprise.load_enterprise_extension()`，
+  约定导入名 `slm_mcp_flow_enterprise`；开启 `ENTERPRISE_EDITION` 后尝试导入，缺失或异常时回退社区版。
 - 闭源包通过开源公开 API 挂载扩展：`register_validator(...)`、`register_cost_strategy(...)`
-  （见 `mcflow.agent_runtime.plugins`），不得引用开源内部带下划线的私有符号。
+  （见 `slm_mcp_flow.agent_runtime.plugins`），不得引用开源内部带下划线的私有符号。
 - 对接契约详见 [`../docs/enterprise-extension-contract.md`](../docs/enterprise-extension-contract.md)。
 
 ## 打包与发布约定

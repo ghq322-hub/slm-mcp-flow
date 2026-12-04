@@ -1,0 +1,130 @@
+"""租户级配额与限流。
+
+- 限流：基于 Redis ZSET 的 60s 滑动窗口统计请求数，超限 429。
+- 每日配额：按自然日统计调用次数与 token 总量；调用次数超限在任务入口阻断，
+  token 配额为记账口径（累加并在查询接口展示余量），不打断已生成的回答。
+- 阈值优先级：租户在 `tenant_quotas` 表中的覆盖值 > settings 全局默认；覆盖字段为
+  NULL 表示继承全局。-1 表示不限。
+"""
+import secrets
+import time
+from datetime import datetime
+from typing import Dict, Optional
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from slm_mcp_flow.config import settings
+from slm_mcp_flow.db.models import TenantQuota
+from slm_mcp_flow.db.redis import PREFIX_QUOTA, PREFIX_RATE, redis_client
+
+_RATE_WINDOW_SECONDS = 60
+
+
+def _today() -> str:
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+def _calls_key(tenant: str) -> str:
+    return f"{PREFIX_QUOTA}{tenant}:{_today()}:calls"
+
+
+def _tokens_key(tenant: str) -> str:
+    return f"{PREFIX_QUOTA}{tenant}:{_today()}:tokens"
+
+
+def _rate_key(tenant: str) -> str:
+    return f"{PREFIX_RATE}{tenant}"
+
+
+def resolve_limits(db: Optional[Session], tenant: str) -> Dict[str, int]:
+    """解析租户生效阈值：表内覆盖非空则用覆盖，否则回退 settings 全局默认。"""
+    limits = {
+        "daily_calls": settings.QUOTA_DAILY_CALLS,
+        "daily_tokens": settings.QUOTA_DAILY_TOKENS,
+        "rate_per_minute": settings.RATE_LIMIT_PER_MINUTE,
+    }
+    if db is None:
+        return limits
+    row = db.query(TenantQuota).filter(TenantQuota.tenant_id == tenant).first()
+    if row is None:
+        return limits
+    if row.daily_calls is not None:
+        limits["daily_calls"] = row.daily_calls
+    if row.daily_tokens is not None:
+        limits["daily_tokens"] = row.daily_tokens
+    if row.rate_per_minute is not None:
+        limits["rate_per_minute"] = row.rate_per_minute
+    return limits
+
+
+async def _incr(key: str, ttl: int) -> int:
+    value = await redis_client.incr(key)
+    if value == 1:
+        await redis_client.expire(key, ttl)
+    return value
+
+
+async def _check_sliding_rate(tenant: str, limit: int) -> None:
+    """60s 滑动窗口：清理窗口外成员后计数，未超限则记录本次请求。"""
+    if limit < 0:
+        return
+    key = _rate_key(tenant)
+    now = time.time()
+    cutoff = now - _RATE_WINDOW_SECONDS
+    pipe = redis_client.pipeline()
+    pipe.zremrangebyscore(key, 0, cutoff)
+    pipe.zcard(key)
+    pipe.zadd(key, {f"{now}:{secrets.token_hex(4)}": now})
+    pipe.expire(key, _RATE_WINDOW_SECONDS + 5)
+    _, count, _, _ = await pipe.execute()
+    if count > limit:
+        raise HTTPException(status_code=429, detail="rate limit exceeded, retry later")
+
+
+async def check_and_consume(tenant: str, db: Optional[Session] = None) -> None:
+    """入口校验：先限流，再扣每日调用配额。超限抛 429。"""
+    limits = resolve_limits(db, tenant)
+    await _check_sliding_rate(tenant, limits["rate_per_minute"])
+
+    # 每日调用配额
+    if limits["daily_calls"] >= 0:
+        count = await _incr(_calls_key(tenant), 86400)
+        if count > limits["daily_calls"]:
+            raise HTTPException(status_code=429, detail="daily call quota exceeded")
+
+
+async def add_tokens(tenant: str, tokens: int) -> None:
+    """累加当日 token 用量（配额记账口径）。"""
+    if tokens and tokens > 0:
+        key = _tokens_key(tenant)
+        value = await redis_client.incrby(key, tokens)
+        if value == tokens:
+            await redis_client.expire(key, 86400)
+
+
+async def get_quota(tenant: str, db: Optional[Session] = None) -> Dict[str, object]:
+    """返回当日配额用量与上限，供管理/报表接口查询。"""
+    limits = resolve_limits(db, tenant)
+    calls_raw = await redis_client.get(_calls_key(tenant))
+    tokens_raw = await redis_client.get(_tokens_key(tenant))
+    used_calls = int(calls_raw or 0)
+    used_tokens = int(tokens_raw or 0)
+
+    def _remaining(limit: int, used: int) -> int:
+        return -1 if limit < 0 else max(0, limit - used)
+
+    return {
+        "tenant": tenant,
+        "date": _today(),
+        "limits": {
+            "daily_calls": limits["daily_calls"],
+            "daily_tokens": limits["daily_tokens"],
+            "rate_per_minute": limits["rate_per_minute"],
+        },
+        "used": {"calls": used_calls, "tokens": used_tokens},
+        "remaining": {
+            "calls": _remaining(limits["daily_calls"], used_calls),
+            "tokens": _remaining(limits["daily_tokens"], used_tokens),
+        },
+    }

@@ -1,7 +1,7 @@
 """闭源包骨架占位校验：确保包可导入、钩子为空实现、license 占位行为正确。
 
 隔离约定：本测试临时把 ``enterprise/`` 加入 ``sys.path``，结束后立即移除路径
-并卸载已缓存的 ``mcflow_enterprise`` 模块，避免污染同进程内"闭源包缺失兜底"测试。
+并卸载已缓存的 ``slm_mcp_flow_enterprise`` 模块，避免污染同进程内"闭源包缺失兜底"测试。
 """
 import importlib
 import sys
@@ -14,7 +14,7 @@ _ENTERPRISE_DIR = Path(__file__).resolve().parents[2] / "enterprise"
 
 
 def _purge_enterprise_modules() -> None:
-    for key in [k for k in sys.modules if k == "mcflow_enterprise" or k.startswith("mcflow_enterprise.")]:
+    for key in [k for k in sys.modules if k == "slm_mcp_flow_enterprise" or k.startswith("slm_mcp_flow_enterprise.")]:
         sys.modules.pop(key, None)
 
 
@@ -33,14 +33,14 @@ def _isolated_enterprise_path():
 
 
 def test_skeleton_package_imports_and_registers():
-    pkg = importlib.import_module("mcflow_enterprise")
+    pkg = importlib.import_module("slm_mcp_flow_enterprise")
     assert pkg.__version__ == "0.3.0"
     # 空钩子：不传 app 也不抛错
     assert pkg.register(None) is None
 
 
 def test_license_placeholder_reports_missing_and_unconfigured():
-    pkg = importlib.import_module("mcflow_enterprise")
+    pkg = importlib.import_module("slm_mcp_flow_enterprise")
 
     missing = pkg.verify_license("", subject="acme")
     assert missing.valid is False

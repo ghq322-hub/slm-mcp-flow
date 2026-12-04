@@ -1,7 +1,7 @@
 [project]
-name = "mcflow-backend"
+name = "slm-mcp-flow-backend"
 version = "0.3.0"
-description = "mcflow - MCP Agent orchestration framework (Phase 3 ecosystem & commercialization)"
+description = "slm-mcp-flow - MCP Agent orchestration framework (Phase 3 ecosystem & commercialization)"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.110.0",

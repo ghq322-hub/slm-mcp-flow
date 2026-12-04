@@ -1,4 +1,4 @@
-const TOKEN_KEY = "mcflow_access_token";
+const TOKEN_KEY = "slm_mcp_flow_access_token";
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);

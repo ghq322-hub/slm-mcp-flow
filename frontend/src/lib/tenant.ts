@@ -1,4 +1,4 @@
-const TENANT_KEY = "mcflow_tenant";
+const TENANT_KEY = "slm_mcp_flow_tenant";
 
 export const DEFAULT_TENANT = "default";
 

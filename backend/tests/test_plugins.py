@@ -1,9 +1,9 @@
 """插件体系：校验器链与成本策略注册表测试。"""
 import pytest
 
-from mcflow.agent_runtime import plugins
-from mcflow.agent_runtime.billing import calc_cost
-from mcflow.agent_runtime.plugins import (
+from slm_mcp_flow.agent_runtime import plugins
+from slm_mcp_flow.agent_runtime.billing import calc_cost
+from slm_mcp_flow.agent_runtime.plugins import (
     DefaultCostStrategy,
     ValidationContext,
     register_cost_strategy,

@@ -9,7 +9,7 @@
 - **可插拔插件体系**（`agent_runtime/plugins.py`）：
   - 自定义工具校验器注册表与执行链；内置白名单、RBAC 校验组装为链首，任一校验抛 `PermissionError` / `ValueError` 即拒绝调用。
   - 自定义成本策略注册表；默认策略按全局输入/输出单价计价（十进制、保留 6 位小数），可注册分级定价/按工具加价/包月抵扣策略并设为默认。
-- **企业版能力探测骨架**（`agent_runtime/enterprise.py`）：`ENTERPRISE_*` 开关映射为能力清单；约定闭源包 `mcflow_enterprise`，开启后尝试导入，缺失或初始化异常时静默回退社区版、不阻断启动。
+- **企业版能力探测骨架**（`agent_runtime/enterprise.py`）：`ENTERPRISE_*` 开关映射为能力清单；约定闭源包 `slm_mcp_flow_enterprise`，开启后尝试导入，缺失或初始化异常时静默回退社区版、不阻断启动。
 - **企业版配置占位**：`ENTERPRISE_EDITION / ENTERPRISE_SLA / ENTERPRISE_HA_CLUSTER / ENTERPRISE_EXTERNAL_SSO / ENTERPRISE_SUPPORT_PLAN`，可经 `.env` 覆盖。
 - **接口**：
   - `GET /api/enterprise/features`：版本（community/enterprise）、闭源扩展加载状态、能力开关与归属。
@@ -21,6 +21,7 @@
 - **开源发布合规**：新增 Apache-2.0 `LICENSE` 与 `NOTICE`（含第三方依赖与企业版边界说明）；README 顶部标注协议并明确社区版/企业闭源包能力边界。
 
 ### Changed
+- 项目更名为 **slm-mcp-flow**（Python 包名 `slm_mcp_flow`、企业闭源包 `slm_mcp_flow_enterprise`），同步更新包目录、导入名、Redis 命名空间、前端标题与全部文档。
 - 成本计价（`billing.calc_cost`）委托注册的成本策略，签名扩展可选 `context` 参数，向后兼容。
 - 工具代理校验由直连白名单/RBAC 方法改为经校验器链统一执行。
 - README 补充开源版/企业版能力矩阵、插件接入示例与企业版加载骨架说明。

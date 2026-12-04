@@ -1,7 +1,7 @@
 """loop 节点变量回写与迭代次数暴露测试。"""
 import asyncio
 
-from mcflow.agent_runtime.dag_engine import _run_node
+from slm_mcp_flow.agent_runtime.dag_engine import _run_node
 
 
 def _context() -> dict:

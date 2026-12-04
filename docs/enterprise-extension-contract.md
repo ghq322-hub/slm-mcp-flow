@@ -1,12 +1,12 @@
-# 企业版闭源包 `mcflow_enterprise` 对接约定
+# 企业版闭源包 `slm_mcp_flow_enterprise` 对接约定
 
 本文件描述开源骨架与企业版闭源扩展包之间的对接契约。开源仓库**不包含**任何闭源实现，
 只保留配置占位、加载点、探测接口与兜底行为；企业增强能力随闭源包交付。
 
 ## 1. 包名与加载点
 
-- 约定闭源包导入名：`mcflow_enterprise`（Python 可导入模块或包）。
-- 开源加载点：`backend/src/mcflow/agent_runtime/enterprise.py`
+- 约定闭源包导入名：`slm_mcp_flow_enterprise`（Python 可导入模块或包）。
+- 开源加载点：`backend/src/slm_mcp_flow/agent_runtime/enterprise.py`
   - `load_enterprise_extension()` 负责探测与导入，结果在进程内缓存一次。
   - 导入成功的模块对象缓存在内部 `_extension`，供后续闭源钩子挂载使用。
 
@@ -29,7 +29,7 @@
 `load_enterprise_extension()` 的确定性行为：
 
 1. **未声明企业版**：`ENTERPRISE_EDITION=false` → 不执行导入，返回 `None`。
-2. **声明企业版**：调用 `importlib.import_module("mcflow_enterprise")`。
+2. **声明企业版**：调用 `importlib.import_module("slm_mcp_flow_enterprise")`。
 3. **包缺失**：抛 `ImportError` → 记 `warning`（`enterprise_extension_missing`），返回 `None`，**不阻断主流程**。
 4. **初始化异常**：导入期其他异常 → 记 `error`（`enterprise_extension_init_failed`），返回 `None`，**不拖垮服务**。
 5. **缓存**：整个进程只探测一次；后续调用直接返回缓存结果。
@@ -39,7 +39,7 @@
 ## 4. 钩子注册契约
 
 闭源包在导入时通过开源侧公开 API 完成自注册。当前开放的扩展点位于
-`mcflow.agent_runtime.plugins`：
+`slm_mcp_flow.agent_runtime.plugins`：
 
 ### 4.1 自定义工具校验器
 
@@ -47,7 +47,7 @@
 校验不通过抛 `PermissionError` 或 `ValueError`，再调用：
 
 ```python
-from mcflow.agent_runtime.plugins import register_validator
+from slm_mcp_flow.agent_runtime.plugins import register_validator
 
 class EnterpriseAuditValidator:
     name = "enterprise-audit"
@@ -65,7 +65,7 @@ register_validator(EnterpriseAuditValidator())
 返回保留 6 位小数的十进制字符串），再调用：
 
 ```python
-from mcflow.agent_runtime.plugins import register_cost_strategy
+from slm_mcp_flow.agent_runtime.plugins import register_cost_strategy
 
 class TieredStrategy:
     name = "tiered"
@@ -80,11 +80,11 @@ register_cost_strategy(TieredStrategy(), default=True)  # default=True 设为默
 ### 4.3 自定义 SSO 身份映射器
 
 社区版默认按配置的 claim 名提取身份/角色/群组；企业版可实现开源公开协议
-``mcflow.security.sso.ClaimsMapper``（``name`` + ``map(claims, settings) -> SSOIdentity``），
+``slm_mcp_flow.security.sso.ClaimsMapper``（``name`` + ``map(claims, settings) -> SSOIdentity``），
 在导入或 ``register(app)`` 阶段挂载：
 
 ```python
-from mcflow.security.sso import register_claims_mapper, SSOIdentity
+from slm_mcp_flow.security.sso import register_claims_mapper, SSOIdentity
 
 class EnterpriseSSOMapper:
     name = "enterprise-sso"
@@ -102,7 +102,7 @@ register_claims_mapper(EnterpriseSSOMapper())
 ### 4.4 扩展包建议结构（约定，非强制）
 
 ```
-mcflow_enterprise/
+slm_mcp_flow_enterprise/
 ├── __init__.py          # 导入即完成自注册；可暴露 register(app) 供显式挂载
 ├── sla/                 # 企业级 SLA 保障实现
 ├── cluster/             # 高可用集群调度与故障转移
@@ -127,7 +127,7 @@ mcflow_enterprise/
 {
   "edition": "enterprise",
   "enterprise_extension_loaded": true,
-  "enterprise_package": "mcflow_enterprise",
+  "enterprise_package": "slm_mcp_flow_enterprise",
   "features": {
     "sla": { "enabled": true, "description": "...", "setting": "ENTERPRISE_SLA", "edition": "enterprise" },
     "ha_cluster": { "enabled": false, "description": "...", "setting": "ENTERPRISE_HA_CLUSTER", "edition": "open" },

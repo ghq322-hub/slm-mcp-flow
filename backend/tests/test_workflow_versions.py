@@ -2,8 +2,8 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from mcflow.api.workflows import _next_version, _select_published
-from mcflow.db.models import Base, WorkflowTemplate
+from slm_mcp_flow.api.workflows import _next_version, _select_published
+from slm_mcp_flow.db.models import Base, WorkflowTemplate
 
 
 def _session():

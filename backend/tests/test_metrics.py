@@ -3,8 +3,8 @@ import asyncio
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from mcflow.agent_runtime import metrics
-from mcflow.db.models import AlertRecord, ToolMetric, Base
+from slm_mcp_flow.agent_runtime import metrics
+from slm_mcp_flow.db.models import AlertRecord, ToolMetric, Base
 
 
 def _session():
