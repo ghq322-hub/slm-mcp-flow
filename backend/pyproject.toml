@@ -31,3 +31,11 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+markers = [
+  "unit: 纯逻辑/桩层单元测试，不依赖外部中间件",
+  "integration: 集成测试，依赖数据库/Redis/Qdrant 等外部服务",
+]
+# 默认只跑单元测试；集成测试在 CI/带中间件环境用 `pytest -m integration` 显式触发
+addopts = "-m 'not integration'"

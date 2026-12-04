@@ -19,7 +19,7 @@ from slm_mcp_flow.config import settings
 from slm_mcp_flow.db.models import AuditLog, McpServer
 from slm_mcp_flow.mcp_gateway.manager import mcp_manager
 from slm_mcp_flow.utils.logger import logger
-from slm_mcp_flow.utils.security import sanitize
+from slm_mcp_flow.utils.security import mask_value, sanitize
 
 
 class _WhitelistValidator:
@@ -117,7 +117,7 @@ class ToolProxy:
             user_id=user_id,
             status=status,
             payload=sanitize(payload),
-            error=error,
+            error=mask_value(error) if error else None,
         )
         self.db.add(entry)
         self.db.commit()

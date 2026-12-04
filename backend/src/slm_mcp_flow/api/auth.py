@@ -30,6 +30,7 @@ from slm_mcp_flow.db.redis import PREFIX_OIDC_STATE, redis_client
 from slm_mcp_flow.db.session import get_db
 from slm_mcp_flow.security.auth import get_current_user, issue_session, revoke_session
 from slm_mcp_flow.security.sso import SSOIdentity, resolve_identity
+from slm_mcp_flow.utils.security import mask_value, sanitize
 
 router = APIRouter(prefix="/auth")
 
@@ -120,8 +121,8 @@ def _write_audit(
         kind="oidc_login",
         user_id=identity.username if identity else None,
         status=status,
-        payload=payload,
-        error=error,
+        payload=sanitize(payload),
+        error=mask_value(error) if error else None,
     )
     db.add(entry)
     db.commit()
