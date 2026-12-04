@@ -1,0 +1,77 @@
+mcflow
+Copyright 2026 mcflow contributors
+
+This product includes software developed by the mcflow project
+(MCP Agent orchestration framework), licensed under the Apache License,
+Version 2.0. See the LICENSE file for the full license text.
+
+Third-party dependencies
+-----------------------
+This product depends on third-party open-source libraries. The manifests
+are:
+
+  - backend/pyproject.toml
+  - frontend/package.json
+
+The direct (top-level) dependencies and their licenses are listed below.
+Transitive dependencies are covered by their own LICENSE files in their
+respective source distributions; re-check the locked dependency tree
+before each release.
+
+Backend direct dependencies (Python)
+------------------------------------
+| Dependency        | License                            |
+| ----------------- | ---------------------------------- |
+| fastapi           | MIT                                |
+| uvicorn           | BSD-3-Clause                       |
+| pydantic          | MIT                                |
+| pydantic-settings | MIT                                |
+| SQLAlchemy        | MIT                                |
+| psycopg2-binary   | LGPL-2.1-or-later with exceptions  |
+| redis             | MIT                                |
+| mcp               | MIT                                |
+| langgraph         | MIT                                |
+| langchain-core    | MIT                                |
+| langchain-openai  | MIT                                |
+| qdrant-client     | Apache-2.0                         |
+| python-dotenv     | BSD-3-Clause                       |
+| structlog         | MIT OR Apache-2.0                  |
+| httpx             | BSD-3-Clause                       |
+| PyJWT             | MIT                                |
+| cryptography      | Apache-2.0 OR BSD-3-Clause         |
+| tenacity          | Apache-2.0                         |
+
+Frontend direct dependencies (JavaScript/TypeScript)
+----------------------------------------------------
+| Dependency            | License    |
+| --------------------- | ---------- |
+| axios                 | MIT        |
+| react                 | MIT        |
+| react-dom             | MIT        |
+| reactflow             | MIT        |
+| zustand               | MIT        |
+| vite                  | MIT        |
+| typescript            | Apache-2.0 |
+| @vitejs/plugin-react  | MIT        |
+| @types/react          | MIT        |
+| @types/react-dom      | MIT        |
+
+Copyleft / special-license notes (review before commercial release)
+-------------------------------------------------------------------
+- psycopg2-binary is licensed under the LGPL-2.1-or-later with exceptions.
+  It is used as a dynamically linked database driver; retain its LICENSE
+  and keep the library replaceable by the user. Confirm compliance with
+  legal counsel before distribution.
+- Some transitive dependencies carry file-level or weak copyleft terms
+  (e.g. MPL-2.0: certifi, orjson; CNRI-Python exception: regex). These
+  do not propagate to mcflow's own source under normal use, but the full
+  locked dependency tree should be reviewed per release.
+- No direct dependency under a strong copyleft (GPL/AGPL) term is declared
+  in the manifests above.
+
+Enterprise edition
+------------------
+The enterprise value-add modules (multi-IdP / SCIM provisioning,
+cluster scheduling and failover, enterprise SLA, dedicated support) are
+delivered under a separate commercial license and are NOT included in
+this open-source distribution.

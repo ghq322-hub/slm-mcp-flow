@@ -1,0 +1,28 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg
+*.egg-info/
+.venv/
+build/
+dist/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# ---- Node / frontend ----
+node_modules/
+frontend/dist/
+
+# ---- 环境变量与密钥（.env.example 需保留提交） ----
+.env
+.env.local
+.env.*.local
+
+# ---- 日志 ----
+*.log
+
+# ---- 操作系统 ----
+.DS_Store
+Thumbs.db

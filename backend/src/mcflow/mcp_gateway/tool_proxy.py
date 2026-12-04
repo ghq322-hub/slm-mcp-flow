@@ -1,0 +1,223 @@
+import asyncio
+import time
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy.orm import Session
+
+from mcflow.agent_runtime.metrics import record_metric
+from mcflow.agent_runtime.plugins import (
+    ToolValidator,
+    ValidationContext,
+    run_validators,
+)
+from mcflow.config import settings
+from mcflow.db.models import AuditLog, McpServer
+from mcflow.mcp_gateway.manager import mcp_manager
+from mcflow.utils.logger import logger
+from mcflow.utils.security import sanitize
+
+
+class _WhitelistValidator:
+    """内置校验器：服务级工具白名单。"""
+
+    name = "whitelist"
+
+    def __init__(self, proxy: "ToolProxy"):
+        self.proxy = proxy
+
+    def validate(self, ctx: ValidationContext) -> None:
+        self.proxy._check_whitelist(ctx.server_id, ctx.tool_name)
+
+
+class _RbacValidator:
+    """内置校验器：RBAC 角色工具授权。"""
+
+    name = "rbac"
+
+    def __init__(self, proxy: "ToolProxy"):
+        self.proxy = proxy
+
+    def validate(self, ctx: ValidationContext) -> None:
+        self.proxy._check_rbac(ctx.server_id, ctx.tool_name, ctx.user_id)
+
+
+class ToolProxy:
+    """MCP 工具统一代理：列表拉取、白名单 + RBAC 校验、超时/重试/降级、审计落库（脱敏）。"""
+
+    def __init__(self, db: Session, tenant_id: str = "default"):
+        self.db = db
+        self.tenant_id = tenant_id
+
+    async def list_tools(self, server_id: int) -> List[Dict[str, Any]]:
+        conn = mcp_manager.get_connection(server_id)
+        if not conn or not conn.alive:
+            raise RuntimeError("MCP server not connected")
+        resp = await conn.session.list_tools()
+        tools = []
+        for tool in resp.tools:
+            tools.append(
+                {
+                    "name": tool.name,
+                    "description": tool.description or "",
+                    "inputSchema": (
+                        getattr(tool, "input_schema", None)
+                        or getattr(tool, "inputSchema", None)
+                        or {"type": "object", "properties": {}}
+                    ),
+                }
+            )
+        return tools
+
+    # ---------- 权限校验 ----------
+
+    def _check_whitelist(self, server_id: int, tool_name: str) -> None:
+        server: Optional[McpServer] = (
+            self.db.query(McpServer)
+            .filter(McpServer.id == server_id, McpServer.tenant_id == self.tenant_id)
+            .first()
+        )
+        if server is None:
+            raise PermissionError(f"server {server_id} not found")
+        allowed = server.allowed_tools
+        if allowed is not None and tool_name not in allowed:
+            raise PermissionError(f"tool '{tool_name}' is not in whitelist")
+
+    def _check_rbac(self, server_id: int, tool_name: str, user_id: Optional[str]) -> None:
+        from mcflow.rbac import assert_tool_permitted
+
+        assert_tool_permitted(self.db, self.tenant_id, server_id, tool_name, user_id)
+
+    def _run_validators(
+        self, server_id: int, tool_name: str, user_id: Optional[str], arguments: Dict[str, Any]
+    ) -> None:
+        ctx = ValidationContext(
+            tenant_id=self.tenant_id,
+            server_id=server_id,
+            tool_name=tool_name,
+            user_id=user_id,
+            arguments=arguments,
+            db=self.db,
+        )
+        run_validators([_WhitelistValidator(self), _RbacValidator(self)], ctx)
+
+    # ---------- 审计 ----------
+
+    def _write_audit(self, kind: str, server_id: int, tool_name: Optional[str], user_id: Optional[str],
+                     status: str, payload: Any, error: Optional[str] = None) -> None:
+        entry = AuditLog(
+            tenant_id=self.tenant_id,
+            kind=kind,
+            server_id=server_id,
+            tool_name=tool_name,
+            user_id=user_id,
+            status=status,
+            payload=sanitize(payload),
+            error=error,
+        )
+        self.db.add(entry)
+        self.db.commit()
+
+    # ---------- 调用 ----------
+
+    @staticmethod
+    def _is_retryable(exc: Exception) -> bool:
+        # 权限/参数类错误不重试；连接、超时、瞬时故障可重试
+        return not isinstance(exc, PermissionError)
+
+    async def _invoke_once(self, server_id: int, tool_name: str, arguments: Dict[str, Any]) -> Any:
+        conn = mcp_manager.get_connection(server_id)
+        if not conn or not conn.alive:
+            raise RuntimeError("MCP server not connected")
+        start = time.monotonic()
+        try:
+            result = await asyncio.wait_for(
+                conn.session.call_tool(tool_name, arguments=arguments),
+                timeout=settings.MCP_CALL_TIMEOUT,
+            )
+            latency_ms = int((time.monotonic() - start) * 1000)
+            await record_metric(self.db, self.tenant_id, server_id, tool_name, latency_ms, "success")
+            return result.model_dump() if hasattr(result, "model_dump") else result
+        except asyncio.TimeoutError as e:
+            latency_ms = int((time.monotonic() - start) * 1000)
+            await record_metric(self.db, self.tenant_id, server_id, tool_name, latency_ms, "timeout", str(e))
+            raise
+        except PermissionError as e:
+            latency_ms = int((time.monotonic() - start) * 1000)
+            await record_metric(self.db, self.tenant_id, server_id, tool_name, latency_ms, "permission", str(e))
+            raise
+        except Exception as e:
+            latency_ms = int((time.monotonic() - start) * 1000)
+            await record_metric(self.db, self.tenant_id, server_id, tool_name, latency_ms, "error", str(e))
+            raise
+
+    async def call_tool(
+        self,
+        server_id: int,
+        tool_name: str,
+        arguments: Dict[str, Any],
+        user_id: Optional[str] = None,
+    ) -> Any:
+        """单次调用（兼容旧接口）：权限校验 + 审计 + 超时，失败直接抛出。"""
+        self._run_validators(server_id, tool_name, user_id, arguments)
+        self._write_audit("mcp_tool_call", server_id, tool_name, user_id, "started",
+                          {"arguments": arguments})
+        try:
+            result = await self._invoke_once(server_id, tool_name, arguments)
+            self._write_audit("mcp_tool_call", server_id, tool_name, user_id, "success",
+                              {"arguments": arguments, "result": result})
+            logger.info("tool_call_success", server_id=server_id, tool=tool_name)
+            return result
+        except Exception as e:
+            self._write_audit("mcp_tool_call", server_id, tool_name, user_id, "error",
+                              {"arguments": arguments}, error=str(e))
+            logger.warning("tool_call_error", server_id=server_id, tool=tool_name, error=str(e))
+            raise
+
+    async def call_tool_with_retry(
+        self,
+        server_id: int,
+        tool_name: str,
+        arguments: Dict[str, Any],
+        user_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        带重试与降级的调用，返回标准化结构：
+        成功 -> {"ok": True, "result": ..., "attempts": n}
+        降级 -> {"ok": False, "degraded": True, "error": ..., "attempts": n, "hint": ...}
+        权限拒绝仍抛出 PermissionError（由上层转成降级消息）。
+        """
+        self._run_validators(server_id, tool_name, user_id, arguments)
+        self._write_audit("mcp_tool_call", server_id, tool_name, user_id, "started",
+                          {"arguments": arguments})
+
+        last_exc: Optional[Exception] = None
+        attempts = 0
+        for attempt in range(settings.TOOL_MAX_RETRIES + 1):
+            attempts = attempt + 1
+            try:
+                result = await self._invoke_once(server_id, tool_name, arguments)
+                self._write_audit(
+                    "mcp_tool_call", server_id, tool_name, user_id, "success",
+                    {"arguments": arguments, "result": result, "attempts": attempts},
+                )
+                logger.info("tool_call_success", server_id=server_id, tool=tool_name, attempts=attempts)
+                return {"ok": True, "result": result, "attempts": attempts}
+            except Exception as e:
+                last_exc = e
+                if not self._is_retryable(e) or attempt >= settings.TOOL_MAX_RETRIES:
+                    break
+                await asyncio.sleep(settings.TOOL_RETRY_BACKOFF * (2 ** attempt))
+
+        self._write_audit(
+            "mcp_tool_call", server_id, tool_name, user_id, "degraded",
+            {"arguments": arguments, "attempts": attempts}, error=str(last_exc),
+        )
+        logger.warning("tool_call_degraded", server_id=server_id, tool=tool_name, attempts=attempts,
+                       error=str(last_exc))
+        return {
+            "ok": False,
+            "degraded": True,
+            "error": str(last_exc),
+            "attempts": attempts,
+            "hint": "工具暂不可用，请基于已有信息回答，或稍后重试该操作。",
+        }
