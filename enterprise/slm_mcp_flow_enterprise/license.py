@@ -1,3 +1,8 @@
+# Copyright 2026 slm-mcp-flow contributors
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# See the LICENSE file in the project root for license information.
+
 """License 授权校验占位（闭源包内部模块）。
 
 ⚠️ 本文件为骨架占位，**未接入真实签发与验签**。正式商业实现需对接：

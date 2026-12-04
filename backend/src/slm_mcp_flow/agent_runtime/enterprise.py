@@ -1,3 +1,8 @@
+# Copyright 2026 slm-mcp-flow contributors
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# See the LICENSE file in the project root for license information.
+
 """企业版增值包预留骨架。
 
 开源仓库不包含任何闭源实现；本模块只做三件事：

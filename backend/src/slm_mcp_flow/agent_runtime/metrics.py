@@ -1,3 +1,8 @@
+# Copyright 2026 slm-mcp-flow contributors
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# See the LICENSE file in the project root for license information.
+
 """工具级 SLA 指标与告警：记录耗时/状态，按阈值聚合生成告警并支持查询、确认。
 
 失败聚合：按 (租户, 服务, 工具) 统计连续失败次数，达到阈值后合并为一条聚合告警；

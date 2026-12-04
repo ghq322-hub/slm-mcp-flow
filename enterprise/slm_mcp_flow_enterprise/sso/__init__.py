@@ -1,3 +1,8 @@
+# Copyright 2026 slm-mcp-flow contributors
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# See the LICENSE file in the project root for license information.
+
 """外部 SSO 增强实现位（闭源占位，不随开源仓库交付）。
 
 规划能力：

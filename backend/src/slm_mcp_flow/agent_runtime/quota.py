@@ -1,3 +1,8 @@
+# Copyright 2026 slm-mcp-flow contributors
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# See the LICENSE file in the project root for license information.
+
 """租户级配额与限流。
 
 - 限流：基于 Redis ZSET 的 60s 滑动窗口统计请求数，超限 429。

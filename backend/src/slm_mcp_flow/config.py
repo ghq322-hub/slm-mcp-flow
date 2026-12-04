@@ -1,3 +1,8 @@
+# Copyright 2026 slm-mcp-flow contributors
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# See the LICENSE file in the project root for license information.
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 仅用于本地开发的占位 JWT 密钥；生产环境必须通过环境变量覆盖。

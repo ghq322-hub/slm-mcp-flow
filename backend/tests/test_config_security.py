@@ -1,3 +1,8 @@
+# Copyright 2026 slm-mcp-flow contributors
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# See the LICENSE file in the project root for license information.
+
 """配置安全默认值：JWT 默认密钥识别与 CORS 来源解析测试。"""
 from slm_mcp_flow.config import DEV_DEFAULT_JWT_SECRET, settings
 

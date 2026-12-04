@@ -1,3 +1,8 @@
+# Copyright 2026 slm-mcp-flow contributors
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# See the LICENSE file in the project root for license information.
+
 """插件注册表只读观测接口。
 
 自定义校验器与成本策略为代码级扩展（实现 Protocol 后在启动时注册），

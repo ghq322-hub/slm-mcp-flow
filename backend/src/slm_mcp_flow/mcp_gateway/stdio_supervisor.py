@@ -1,3 +1,8 @@
+# Copyright 2026 slm-mcp-flow contributors
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# See the LICENSE file in the project root for license information.
+
 """stdio MCP 进程监管抽象。
 
 背景：stdio 类型 MCP 子进程默认跑在后端实例内，属于实例本地状态，多副本部署时

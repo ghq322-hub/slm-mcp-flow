@@ -1,3 +1,8 @@
+# Copyright 2026 slm-mcp-flow contributors
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# See the LICENSE file in the project root for license information.
+
 """会话鉴权：OIDC 登录后签发内部 HS256 JWT，会话状态落 Redis（可跨实例共享、可吊销）。
 
 说明：

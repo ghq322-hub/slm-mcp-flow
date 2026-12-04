@@ -1,3 +1,8 @@
+# Copyright 2026 slm-mcp-flow contributors
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# See the LICENSE file in the project root for license information.
+
 """通用 DAG 工作流执行引擎。
 
 把画布模板（ReactFlow nodes/edges）从“仅持久化”升级为可解释执行：

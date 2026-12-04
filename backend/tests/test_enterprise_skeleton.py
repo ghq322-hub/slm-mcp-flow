@@ -1,3 +1,8 @@
+# Copyright 2026 slm-mcp-flow contributors
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# See the LICENSE file in the project root for license information.
+
 """闭源包骨架占位校验：确保包可导入、钩子为空实现、license 占位行为正确。
 
 隔离约定：本测试临时把 ``enterprise/`` 加入 ``sys.path``，结束后立即移除路径
