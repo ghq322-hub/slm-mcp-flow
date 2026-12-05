@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
     DB_POOL_RECYCLE: int = 1800
+    # 就绪探针单依赖超时（秒）：超时即判不就绪，避免中间件无响应时拖死探针
+    HEALTH_PROBE_TIMEOUT: float = 2.0
     OPENAI_BASE_URL: str = "http://localhost:8000/v1"
     OPENAI_API_KEY: str = "dummy"
     MODEL_NAME: str = "qwen"

@@ -28,6 +28,11 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, futu
 Base = declarative_base()
 
 
+def normalized_url() -> str:
+    """返回规范化后的 SQLAlchemy 连接串（已锁定 psycopg2 方言）。"""
+    return _database_url
+
+
 def get_db():
     db = SessionLocal()
     try:
