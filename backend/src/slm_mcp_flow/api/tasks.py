@@ -22,6 +22,7 @@ from slm_mcp_flow.db.session import get_db
 from slm_mcp_flow.db.tenant import get_tenant_id
 from slm_mcp_flow.mcp_gateway.tool_proxy import ToolProxy
 from slm_mcp_flow.security.auth import get_current_user
+from slm_mcp_flow.utils.trace import bind_task_id
 
 router = APIRouter(prefix="/tasks")
 
@@ -44,6 +45,8 @@ async def run_task(
     session_user = current_user.get("username") or current_user.get("sub")
     user_id = session_user or request.headers.get("X-User-Id") or body.user_id
     tenant = get_tenant_id(request)
+    # 任务维度追踪：日志按 task_id 可把一次任务从入口到结束串起来
+    bind_task_id(body.task_id)
     await check_and_consume(tenant, db)
     proxy = ToolProxy(db, tenant_id=tenant)
     try:

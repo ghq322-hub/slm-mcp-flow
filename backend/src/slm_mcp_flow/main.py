@@ -3,6 +3,8 @@
 # you may not use this file except in compliance with the License.
 # See the LICENSE file in the project root for license information.
 
+import time
+
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,8 +25,10 @@ from slm_mcp_flow.api.workflows import router as workflow_router
 from slm_mcp_flow.db.session import SessionLocal
 from slm_mcp_flow.config import settings
 from slm_mcp_flow.db.session import Base, engine
+from slm_mcp_flow.db.tenant import get_tenant_id
 from slm_mcp_flow.mcp_gateway.manager import mcp_manager
 from slm_mcp_flow.utils.logger import logger, setup_logging
+from slm_mcp_flow.utils.trace import REQUEST_ID_HEADER, trace_middleware
 
 setup_logging()
 # 开发兜底：首次本地启动自动建表；生产环境以 Alembic 迁移为准（`alembic upgrade head`）。
@@ -38,7 +42,15 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # 让前端能读到追踪 ID，便于用户反馈问题时对日志
+    expose_headers=[REQUEST_ID_HEADER],
 )
+
+
+@app.middleware("http")
+async def trace_request(request: Request, call_next):
+    """请求追踪：注入 X-Request-Id 并在日志中串联（实现见 utils/trace.py）。"""
+    return await trace_middleware(request, call_next)
 
 
 @app.middleware("http")

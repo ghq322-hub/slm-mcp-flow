@@ -14,6 +14,8 @@ def setup_logging() -> None:
     logging.basicConfig(level=getattr(logging, settings.LOG_LEVEL, logging.INFO))
     structlog.configure(
         processors=[
+            # 把中间件绑定的 request_id / tenant / task_id 合并进每条日志
+            structlog.contextvars.merge_contextvars,
             structlog.processors.TimeStamper(fmt="iso"),
             structlog.processors.add_log_level,
             structlog.processors.JSONRenderer(),

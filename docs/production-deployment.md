@@ -169,7 +169,8 @@ pg_restore -h <pg-host> -U <user> -d slm_mcp_flow_restore slm_mcp_flow_YYYY-MM-D
 
 - 健康检查：后端按 `HEALTH_CHECK_INTERVAL` 周期探测 MCP 连接，失败后按 `HEALTH_CHECK_MAX_RESTART` 自动重启；达上限置为 `error`；
 - 指标与告警：工具耗时/成功率/状态落 `tool_metrics`，慢调用与连续失败聚合告警落 `alert_records`；接口见 `GET /api/monitoring/metrics`、`GET /api/monitoring/alerts`；
-- 日志：结构化日志经 `structlog` 输出；排查单次请求可串联租户、用户、任务与审计记录；
+- 日志：结构化日志经 `structlog` 输出；每条请求日志带 `request_id` / `tenant`，任务入口带 `task_id`，
+  响应头回写 `X-Request-Id`，排查单次请求可按追踪 ID 串联（详见 `docs/observability.md`）；
 - 依赖安全：发版前复跑 `pip-audit` 与 `npm audit --omit=dev`，高危/严重项清零或记录显式豁免。
 
 ## 10. 不在开源版范围
