@@ -14,7 +14,7 @@ import { Monitoring } from "./pages/Monitoring";
 import { Enterprise } from "./pages/Enterprise";
 import { Plugins } from "./pages/Plugins";
 import { getTenant, setTenant } from "./lib/tenant";
-import { clearToken, consumeCallbackToken, getToken } from "./lib/auth";
+import { clearToken, exchangeCallbackCode, getToken } from "./lib/auth";
 import { api } from "./lib/api";
 import type { EnterpriseFeatures, PluginRegistry } from "./types";
 
@@ -35,17 +35,22 @@ export default function App() {
   const [reg, setReg] = useState<PluginRegistry | null>(null);
 
   useEffect(() => {
-    consumeCallbackToken();
+    // 回调页先拿一次性 code 换 token（token 不再走地址栏），再拉当前用户
+    const bootstrapAuth = async () => {
+      await exchangeCallbackCode();
+      if (!getToken()) return;
+      try {
+        const r = await api.get("/auth/me");
+        setUser(r.data);
+      } catch {
+        clearToken();
+      }
+    };
+    void bootstrapAuth();
     api
       .get("/auth/config")
       .then((r) => setOidcEnabled(!!r.data.enabled))
       .catch(() => setOidcEnabled(false));
-    if (getToken()) {
-      api
-        .get("/auth/me")
-        .then((r) => setUser(r.data))
-        .catch(() => clearToken());
-    }
     api
       .get<EnterpriseFeatures>("/enterprise/features")
       .then((r) => setEnt(r.data))

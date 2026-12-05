@@ -22,11 +22,12 @@ import httpx
 import jwt as pyjwt
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from slm_mcp_flow.config import settings
 from slm_mcp_flow.db.models import AuditLog
-from slm_mcp_flow.db.redis import PREFIX_OIDC_STATE, redis_client
+from slm_mcp_flow.db.redis import PREFIX_EXCHANGE, PREFIX_OIDC_STATE, redis_client
 from slm_mcp_flow.db.session import get_db
 from slm_mcp_flow.security.auth import get_current_user, issue_session, revoke_session
 from slm_mcp_flow.security.sso import SSOIdentity, resolve_identity
@@ -34,7 +35,15 @@ from slm_mcp_flow.utils.security import mask_value, sanitize
 
 router = APIRouter(prefix="/auth")
 
+
+class ExchangeIn(BaseModel):
+    """回调页提交的一次性兑换码。"""
+
+    code: str = Field(..., min_length=8, max_length=128)
+
 _STATE_TTL = 300
+# 一次性兑换码有效期：只够前端回调页立即兑换，越短越安全
+_EXCHANGE_TTL = 60
 # 外部 IdP 常见非对称签名算法（HS 对称签名由 IdP 用 client_secret 时另作处理）
 _VERIFY_ALGS = ["RS256", "RS384", "ES256", "ES384"]
 
@@ -234,7 +243,12 @@ async def oidc_callback(
         _write_audit(db, "success", identity)
 
         sep = "&" if "?" in settings.OIDC_REDIRECT_URI else "?"
-        redirect = f"{settings.OIDC_REDIRECT_URI}{sep}{urlencode({'access_token': session_token})}"
+        # 安全：跳转 URL 里只放一次性兑换码（60s、单次、用后即删），不再放会话 token。
+        exchange_code = secrets.token_urlsafe(32)
+        await redis_client.set(
+            f"{PREFIX_EXCHANGE}{exchange_code}", session_token, ex=_EXCHANGE_TTL
+        )
+        redirect = f"{settings.OIDC_REDIRECT_URI}{sep}{urlencode({'code': exchange_code})}"
         return RedirectResponse(redirect)
     except HTTPException as exc:
         _write_audit(db, "error", identity, str(exc.detail))
@@ -242,6 +256,27 @@ async def oidc_callback(
     except Exception as exc:  # 兜底：记录审计后转 500，不泄漏内部栈细节
         _write_audit(db, "error", identity, str(exc))
         raise HTTPException(status_code=500, detail=f"oidc callback failed: {exc}")
+
+
+@router.post("/exchange")
+async def exchange_session_code(body: ExchangeIn) -> Dict[str, Any]:
+    """用回调页拿到的一次性 code 换取会话 token。
+
+    安全设计：
+    - code 60s 过期、单次有效（GETDEL 原子消费），泄露窗口极小；
+    - token 走响应体，不再经过浏览器地址栏，避免进入历史记录、Referer 与代理日志；
+    - 兑换成功即删除 code，重放会返回 400。
+    """
+    code = (body.code or "").strip()
+    if not code:
+        raise HTTPException(status_code=400, detail="missing code")
+    try:
+        token = await redis_client.getdel(f"{PREFIX_EXCHANGE}{code}")
+    except Exception:
+        token = None
+    if not token:
+        raise HTTPException(status_code=400, detail="invalid or expired code")
+    return {"access_token": token, "token_type": "bearer"}
 
 
 @router.post("/logout")

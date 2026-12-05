@@ -3,14 +3,18 @@
 // you may not use this file except in compliance with the License.
 // See the LICENSE file in the project root for license information.
 
-import { beforeEach, describe, expect, it } from "vitest";
-import { clearToken, consumeCallbackToken, getToken, setToken } from "../auth";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearToken, exchangeCallbackCode, getToken, setToken } from "../auth";
 
 const TOKEN_KEY = "slm_mcp_flow_access_token";
 
 beforeEach(() => {
   localStorage.clear();
   window.history.replaceState({}, "", "/");
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("token 存取", () => {
@@ -27,17 +31,45 @@ describe("token 存取", () => {
   });
 });
 
-describe("OIDC 回调消费 token", () => {
-  it("URL 携带 access_token 时落地存储并清理地址栏", () => {
-    window.history.replaceState({}, "", "/?access_token=callback-abc");
-    expect(consumeCallbackToken()).toBe(true);
-    expect(getToken()).toBe("callback-abc");
+describe("OIDC 回调用一次性 code 兑换 token", () => {
+  it("兑换成功时落地 token 并清理地址栏", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify({ access_token: "jwt-from-code" }), { status: 200 }));
+    window.history.replaceState({}, "", "/?code=one-time-code");
+
+    await expect(exchangeCallbackCode()).resolves.toBe(true);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/auth/exchange");
+    expect(JSON.parse(String(init?.body))).toEqual({ code: "one-time-code" });
+    expect(getToken()).toBe("jwt-from-code");
     expect(window.location.search).toBe("");
   });
 
-  it("URL 无 access_token 时不写入", () => {
-    window.history.replaceState({}, "", "/?code=xyz");
-    expect(consumeCallbackToken()).toBe(false);
+  it("兑换失败时不写入 token", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 400 }));
+    window.history.replaceState({}, "", "/?code=expired-code");
+
+    await expect(exchangeCallbackCode()).resolves.toBe(false);
+    expect(getToken()).toBeNull();
+    // 无论成败都先清掉地址栏里的 code
+    expect(window.location.search).toBe("");
+  });
+
+  it("URL 无 code 时不发请求", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    await expect(exchangeCallbackCode()).resolves.toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(getToken()).toBeNull();
+  });
+
+  it("URL 里的 access_token 不再被直接采纳", async () => {
+    vi.spyOn(globalThis, "fetch");
+    window.history.replaceState({}, "", "/?access_token=leaked-token");
+
+    await expect(exchangeCallbackCode()).resolves.toBe(false);
     expect(getToken()).toBeNull();
   });
 });

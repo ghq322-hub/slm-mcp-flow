@@ -14,6 +14,8 @@ redis_client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
 PREFIX_SNAPSHOT = "slm_mcp_flow:task_snapshot:"
 PREFIX_OIDC_STATE = "slm_mcp_flow:oidc:state:"
 PREFIX_SESSION = "slm_mcp_flow:session:"
+# 登录一次性兑换码：避免把会话 token 放进跳转 URL
+PREFIX_EXCHANGE = "slm_mcp_flow:auth:exchange:"
 PREFIX_QUOTA = "slm_mcp_flow:quota:"
 PREFIX_RATE = "slm_mcp_flow:rate:"
 PREFIX_ALERT_FAIL = "slm_mcp_flow:alert:fail:"

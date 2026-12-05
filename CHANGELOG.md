@@ -3,6 +3,31 @@
 本项目遵循语义化版本（SemVer）：`MAJOR.MINOR.PATCH`。
 每条记录按 **Added（新增）/ Changed（变更）/ Fixed（修复）** 分组；日期为发版日期。
 
+## [Unreleased]
+
+### Added
+- **可复现交付产物**：`scripts/build_release.sh` 一键产出后端 wheel/sdist、离线依赖仓（82 wheels）
+  与前端静态产物；`docs/release-manifest.md` 记录组件版本、锁文件 SHA-256 与离线部署步骤。
+- **压测基线与容量说明**（`scripts/load_test.py`、`docs/performance-baseline.md`）：单 worker
+  读接口约 300 RPS 饱和，并发 20 为推荐工作点；含容量规划与池大小建议。
+- **请求追踪**（`utils/trace.py`、`docs/observability.md`）：中间件为每个请求生成/复用
+  `X-Request-Id` 并回写响应头，`request_id`/`tenant`/`task_id` 注入 structlog 日志；
+  CORS 暴露该响应头供前端串联。
+- **一次性兑换码登录**：新增 `POST /api/auth/exchange`，OIDC 回调改用 60s 单次有效 code 换 token。
+- 故障演练记录 `docs/fault-drill.md`：PG/Redis/Qdrant 停机与恢复、数据库半死、限流、MCP 自动重启。
+
+### Changed
+- `/health/ready` 重写：同步 DB/Qdrant 探测移出事件循环，每条依赖 2s 硬超时
+  （新增 `HEALTH_PROBE_TIMEOUT`），DB 探测用独立 NullPool 引擎，不再占用业务连接池。
+- 登录回调不再把会话 token 拼进跳转 URL（避免进入浏览器历史、Referer、代理日志）；
+  前端 `consumeCallbackToken` 由同步解析改为 `exchangeCallbackCode` 异步兑换。
+
+### Fixed
+- 配额查询 `resolve_limits` 的同步 DB 调用阻塞事件循环，高并发下拖死整个进程（含健康检查）：
+  改为独立线程池执行，避免与请求级线程池的令牌自锁。
+- 数据库/Redis 半死（TCP 可连但不回包）时就绪探针卡住事件循环，导致 `/health/live` 超时、
+  容器被误判重启。
+
 ## [0.3.0] - 2026-12-04 — Phase 3：生态与商业化准备
 
 ### Added
