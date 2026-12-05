@@ -11,8 +11,10 @@
 - 阈值优先级：租户在 `tenant_quotas` 表中的覆盖值 > settings 全局默认；覆盖字段为
   NULL 表示继承全局。-1 表示不限。
 """
+import asyncio
 import secrets
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Dict, Optional
 
@@ -63,6 +65,19 @@ def resolve_limits(db: Optional[Session], tenant: str) -> Dict[str, int]:
     return limits
 
 
+# 同步 SQLAlchemy 查询不能直接跑在事件循环里（会阻塞整个进程）；也不能借用
+# anyio 的默认线程池——FastAPI 的同步依赖（get_db）会在整个请求生命周期占住那里的
+# 令牌，高并发时本函数再申请令牌就会自锁。这里用独立线程池，与请求级线程池解耦。
+_DB_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="quota-db")
+
+
+async def _resolve_limits(db: Optional[Session], tenant: str) -> Dict[str, int]:
+    if db is None:
+        return resolve_limits(None, tenant)
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(_DB_EXECUTOR, resolve_limits, db, tenant)
+
+
 async def _incr(key: str, ttl: int) -> int:
     value = await redis_client.incr(key)
     if value == 1:
@@ -89,7 +104,8 @@ async def _check_sliding_rate(tenant: str, limit: int) -> None:
 
 async def check_and_consume(tenant: str, db: Optional[Session] = None) -> None:
     """入口校验：先限流，再扣每日调用配额。超限抛 429。"""
-    limits = resolve_limits(db, tenant)
+    # resolve_limits 走同步 SQLAlchemy Session，需移到线程池执行。
+    limits = await _resolve_limits(db, tenant)
     await _check_sliding_rate(tenant, limits["rate_per_minute"])
 
     # 每日调用配额
@@ -110,7 +126,8 @@ async def add_tokens(tenant: str, tokens: int) -> None:
 
 async def get_quota(tenant: str, db: Optional[Session] = None) -> Dict[str, object]:
     """返回当日配额用量与上限，供管理/报表接口查询。"""
-    limits = resolve_limits(db, tenant)
+    # 同上：同步 DB 查询不能在事件循环里直接跑。
+    limits = await _resolve_limits(db, tenant)
     calls_raw = await redis_client.get(_calls_key(tenant))
     tokens_raw = await redis_client.get(_tokens_key(tenant))
     used_calls = int(calls_raw or 0)
