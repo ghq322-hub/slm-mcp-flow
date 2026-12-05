@@ -21,6 +21,9 @@
   修复重启后工具全部失联。
 
 ### Changed
+- 文档：`docs/commercial-readiness.md` 按 2026-12-05 现状重写——社区版阶段 0–2 记为已达标，
+  商业版差距收敛为「可收费能力 / 授权与交付 / 可追责」三层，并记录 HA 的架构前置约束；
+  `docs/production-readiness-plan.md` 的现状数字与完成状态同步对齐。
 - `/health/ready` 重写：同步 DB/Qdrant 探测移出事件循环，每条依赖 2s 硬超时
   （新增 `HEALTH_PROBE_TIMEOUT`），DB 探测用独立 NullPool 引擎，不再占用业务连接池。
 - 登录回调不再把会话 token 拼进跳转 URL（避免进入浏览器历史、Referer、代理日志）；
