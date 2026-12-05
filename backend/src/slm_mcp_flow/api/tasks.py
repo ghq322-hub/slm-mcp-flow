@@ -21,7 +21,7 @@ from slm_mcp_flow.agent_runtime.quota import check_and_consume
 from slm_mcp_flow.db.session import get_db
 from slm_mcp_flow.db.tenant import get_tenant_id
 from slm_mcp_flow.mcp_gateway.tool_proxy import ToolProxy
-from slm_mcp_flow.security.auth import get_current_user
+from slm_mcp_flow.security.auth import ANONYMOUS_USER, get_current_user
 from slm_mcp_flow.utils.trace import bind_task_id
 
 router = APIRouter(prefix="/tasks")
@@ -42,7 +42,11 @@ async def run_task(
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     # 身份优先级：会话登录用户 > 请求头 X-User-Id > 请求体 user_id
+    # 匿名模式（未接 OIDC）下 current_user 是占位身份，不能拿它顶掉真实传入的 user_id，
+    # 否则所有匿名部署的任务都会记成同一个 "anonymous"，用量/审计无法按人归集。
     session_user = current_user.get("username") or current_user.get("sub")
+    if session_user == ANONYMOUS_USER["username"]:
+        session_user = None
     user_id = session_user or request.headers.get("X-User-Id") or body.user_id
     tenant = get_tenant_id(request)
     # 任务维度追踪：日志按 task_id 可把一次任务从入口到结束串起来

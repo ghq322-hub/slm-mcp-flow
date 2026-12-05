@@ -14,6 +14,7 @@ from slm_mcp_flow.api.audit import router as audit_router
 from slm_mcp_flow.api.auth import router as auth_router
 from slm_mcp_flow.api.enterprise import router as enterprise_router
 from slm_mcp_flow.api.health import router as health_router
+from slm_mcp_flow.api.mcp_servers import restore_servers_from_db
 from slm_mcp_flow.api.mcp_servers import router as mcp_router
 from slm_mcp_flow.api.monitoring import router as monitoring_router
 from slm_mcp_flow.api.plugins import router as plugins_router
@@ -28,7 +29,7 @@ from slm_mcp_flow.db.session import Base, engine
 from slm_mcp_flow.db.tenant import get_tenant_id
 from slm_mcp_flow.mcp_gateway.manager import mcp_manager
 from slm_mcp_flow.utils.logger import logger, setup_logging
-from slm_mcp_flow.utils.trace import REQUEST_ID_HEADER, trace_middleware
+from slm_mcp_flow.utils.trace import REQUEST_ID_HEADER, SecurityHeadersMiddleware, TraceMiddleware
 
 setup_logging()
 # 开发兜底：首次本地启动自动建表；生产环境以 Alembic 迁移为准（`alembic upgrade head`）。
@@ -47,21 +48,11 @@ app.add_middleware(
 )
 
 
-@app.middleware("http")
-async def trace_request(request: Request, call_next):
-    """请求追踪：注入 X-Request-Id 并在日志中串联（实现见 utils/trace.py）。"""
-    return await trace_middleware(request, call_next)
-
-
-@app.middleware("http")
-async def apply_security_headers(request: Request, call_next):
-    """在响应上写入基础安全响应头，可经 SECURITY_HEADERS_ENABLED 关闭。"""
-    response = await call_next(request)
-    if settings.SECURITY_HEADERS_ENABLED:
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault("Referrer-Policy", "no-referrer")
-    return response
+# 安全响应头与请求追踪都用纯 ASGI 中间件：BaseHTTPMiddleware 会把下游应用放进独立任务，
+# 与 MCP stdio 客户端内部的 anyio task group 冲突（cancel scope 归属错乱），实测会导致
+# 注册 MCP 服务后连接立即断开。
+app.add_middleware(SecurityHeadersMiddleware, enabled=settings.SECURITY_HEADERS_ENABLED)
+app.add_middleware(TraceMiddleware)
 
 app.include_router(health_router)
 app.include_router(auth_router, prefix="/api")
@@ -107,7 +98,7 @@ def health():
 
 
 @app.on_event("startup")
-def startup():
+async def startup():
     violations = settings.security_violations()
     if violations:
         for item in violations:
@@ -119,6 +110,12 @@ def startup():
         seed_default_roles(db)
     finally:
         db.close()
+    # 连接只存在进程内存，重启后必须按库里记录重建，否则已注册服务全部不可用
+    try:
+        stats = await restore_servers_from_db()
+        logger.info("mcp_servers_restore_done", **stats)
+    except Exception as e:  # noqa: BLE001 - 恢复失败不阻断对外服务
+        logger.error("mcp_servers_restore_error", error=str(e))
     mcp_manager.start_health_monitor()
 
 

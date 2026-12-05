@@ -10,16 +10,18 @@ from fastapi.testclient import TestClient
 
 from slm_mcp_flow.utils.trace import (
     REQUEST_ID_HEADER,
+    SecurityHeadersMiddleware,
+    TraceMiddleware,
     clear_request_context,
     sanitize_request_id,
-    trace_middleware,
 )
 
 
 @pytest.fixture()
 def client():
     app = FastAPI()
-    app.middleware("http")(trace_middleware)
+    app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(TraceMiddleware)
 
     @app.get("/ping")
     def ping():
@@ -48,6 +50,13 @@ def test_response_contains_request_id_header(client):
 def test_incoming_request_id_is_reused(client):
     resp = client.get("/ping", headers={REQUEST_ID_HEADER: "client-trace-0001"})
     assert resp.headers[REQUEST_ID_HEADER] == "client-trace-0001"
+
+
+def test_security_headers_present(client):
+    resp = client.get("/ping")
+    assert resp.headers["X-Content-Type-Options"] == "nosniff"
+    assert resp.headers["X-Frame-Options"] == "DENY"
+    assert resp.headers["Referrer-Policy"] == "no-referrer"
 
 
 def test_context_cleared_after_request(client):

@@ -15,6 +15,10 @@
   CORS 暴露该响应头供前端串联。
 - **一次性兑换码登录**：新增 `POST /api/auth/exchange`，OIDC 回调改用 60s 单次有效 code 换 token。
 - 故障演练记录 `docs/fault-drill.md`：PG/Redis/Qdrant 停机与恢复、数据库半死、限流、MCP 自动重启。
+- 手工端到端验证记录 `docs/e2e-manual-verification.md`：真实小模型 + 真实 stdio MCP 跑通
+  对话—工具调用—记忆检索—落库闭环，含跨租户隔离、追踪 ID、断点恢复的实测输出。
+- 启动时按数据库记录恢复已注册的 MCP Server 连接（`restore_servers_from_db`），
+  修复重启后工具全部失联。
 
 ### Changed
 - `/health/ready` 重写：同步 DB/Qdrant 探测移出事件循环，每条依赖 2s 硬超时
@@ -27,6 +31,10 @@
   改为独立线程池执行，避免与请求级线程池的令牌自锁。
 - 数据库/Redis 半死（TCP 可连但不回包）时就绪探针卡住事件循环，导致 `/health/live` 超时、
   容器被误判重启。
+- 进程重启后已注册的 MCP Server 连接不再重建，接口仍报 `running` 但工具一律
+  `MCP server not connected`（连接只存在内存，`startup` 未从数据库恢复）。
+- 匿名模式下请求体 `user_id` 与 `X-User-Id` 被占位身份 `anonymous` 覆盖，
+  导致用量与审计无法按用户归集。
 
 ## [0.3.0] - 2026-12-04 — Phase 3：生态与商业化准备
 
