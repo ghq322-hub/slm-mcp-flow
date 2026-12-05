@@ -21,14 +21,18 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install backend and test tooling
-        run: pip install -e ./backend pytest pytest-asyncio pip-audit
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ./backend pytest pytest-asyncio pip-audit
       - name: Run unit tests (exclude integration)
         working-directory: backend
         env:
           PYTHONPATH: src
         run: pytest -m "not integration" -q
       - name: Audit backend dependencies
-        run: pip-audit
+        # 审计实际发版的锁定依赖树；不审计 runner 自带 pip/setuptools，
+        # 避免基础工具链 CVE 混入项目依赖结论（镜像侧已在 Dockerfile 升级 pip）。
+        run: pip-audit -r backend/requirements-lock.txt
 
   frontend:
     name: frontend test + build + audit
@@ -70,7 +74,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd pg_isready -U postgres -d slm_mcp_flow
+          --health-cmd "pg_isready -U postgres -d slm_mcp_flow"
           --health-interval 10s --health-timeout 5s --health-retries 5
       redis:
         image: redis:7-alpine

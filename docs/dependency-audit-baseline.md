@@ -4,10 +4,12 @@
 
 ## 后端（pip-audit）
 
-- 命令：`pip-audit`
-- 结果：当前已装环境**未发现已知漏洞**（No known vulnerabilities found）。
+- 命令：`pip-audit -r backend/requirements-lock.txt`
+- 结果：锁定依赖树**未发现已知漏洞**（No known vulnerabilities found）。
+- 审计口径：只审计实际发版的锁定依赖树，不审计 runner 自带 `pip` / `setuptools`——否则会把基础工具链的 CVE 混入项目依赖结论。
+  镜像侧已在 `backend/Dockerfile` 中 `pip install --upgrade pip setuptools`，减少基础镜像自带的工具链漏洞面。
 - 说明：后端锁定文件 `requirements-lock.txt` 已在 Linux/Python 3.11 环境由 `pip-compile` 生成；
-  生产安装 `pip install -r requirements-lock.txt`，并在 CI 对锁定树复扫。锁文件须在 Linux/CI 重新生成，勿在 Windows 本地产出（会混入 `pywin32` 等 win32 专属依赖）。
+  生产安装 `pip install -r requirements-lock.txt`。锁文件须在 Linux/CI 重新生成，勿在 Windows 本地产出（会混入 `pywin32` 等 win32 专属依赖）。
 
 ## 前端（npm audit）
 

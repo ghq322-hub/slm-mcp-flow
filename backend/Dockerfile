@@ -8,6 +8,9 @@ COPY requirements-lock.txt ./
 COPY pyproject.toml ./
 COPY src ./src
 
+# 先升级打包工具链，避免基础镜像自带的旧 pip/setuptools 带入已知 CVE。
+RUN pip install --no-cache-dir --upgrade pip setuptools
+
 # 先按锁定树装齐依赖，再以 --no-deps 装入项目自身（依赖不再重复解析）。
 RUN pip install --no-cache-dir -r requirements-lock.txt \
     && pip install --no-cache-dir -e . --no-deps
