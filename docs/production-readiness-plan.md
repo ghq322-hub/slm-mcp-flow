@@ -143,7 +143,7 @@
 
 | 维度 | 0.3.0 现状 | 生产就绪缺口 |
 | ---- | ---------- | ------------ |
-| 测试 | 后端 77 passed（60 单元 + 17 真实 PG/Redis 集成）；前端 Vitest 用例就位；CI 门禁工作流已配置 | 剩余：CI 远端实跑转绿；LLM 对话/SSE/嵌入检索 E2E 手工验证 |
+| 测试 | 后端 77 passed（60 单元 + 17 真实 PG/Redis 集成）；前端 Vitest 用例就位；CI 三个 job（后端 unit+审计 / 前端 test+build+审计 / 后端集成）已在 GitHub Actions 实跑转绿 | 剩余：LLM 对话/SSE/嵌入检索 E2E 手工验证 |
 | 数据库 | Alembic 基线迁移已建表并在真实 PG 验证 | 增量 revision 随模型变更补齐 |
 | 安全 | 生产模式强制校验（JWT/匿名/CORS/OIDC/验签）；安全响应头；参数脱敏与越权用例 | 持续复扫依赖漏洞与越权回归 |
 | 依赖 | 后端 `requirements-lock.txt` 已在 Linux/Py3.11 锁定；前端有锁；审计基线已记录 | CI 对锁定树复扫；dev 工具链告警跟进升级 |
