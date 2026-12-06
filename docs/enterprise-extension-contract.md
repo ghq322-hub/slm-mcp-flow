@@ -99,6 +99,16 @@ register_claims_mapper(EnterpriseSSOMapper())
 未注册自定义映射器时，回退社区版 ``DefaultClaimsMapper``；多 IdP 配置、SCIM 生命周期
 同步等增强实现随闭源包交付，开源仓库不内置。
 
+### 4.3b 多身份源（0.5.0 起）
+
+`security/oidc.py` 提供 ``OidcProvider`` 与 ``register_oidc_provider_resolver()``。
+闭源包实现 ``list_providers()`` / ``resolve(idp_id=, email=)`` 两个方法即可接管
+「有哪些身份源、这个用户走哪个」；跳转、换 token、验签仍由开源 `api/auth.py` 执行，
+闭源包不需要复制通用逻辑。未注册解析器时完全走社区版单 issuer 逻辑。
+
+注意：state 记录里的 `idp` 决定回调去哪个 token 端点，不接受回调参数指定——
+否则一个 IdP 的授权码可以被拿去另一个 IdP 换取 token。
+
 ### 4.4 扩展包建议结构（约定，非强制）
 
 ```

@@ -36,7 +36,7 @@ setup_logging()
 # 开发兜底：首次本地启动自动建表；生产环境以 Alembic 迁移为准（`alembic upgrade head`）。
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="SLM MCP Flow", version="0.4.0")
+app = FastAPI(title="SLM MCP Flow", version="0.5.0")
 
 app.add_middleware(
     CORSMiddleware,

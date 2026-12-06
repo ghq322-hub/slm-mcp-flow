@@ -30,6 +30,12 @@ from slm_mcp_flow.db.models import AuditLog
 from slm_mcp_flow.db.redis import PREFIX_EXCHANGE, PREFIX_OIDC_STATE, redis_client
 from slm_mcp_flow.db.session import get_db
 from slm_mcp_flow.security.auth import get_current_user, issue_session, revoke_session
+from slm_mcp_flow.security.oidc import (
+    OidcProvider,
+    OidcProviderError,
+    fill_provider_endpoints,
+    get_oidc_provider_resolver,
+)
 from slm_mcp_flow.security.sso import SSOIdentity, resolve_identity
 from slm_mcp_flow.utils.security import mask_value, sanitize
 
@@ -51,6 +57,8 @@ _VERIFY_ALGS = ["RS256", "RS384", "ES256", "ES384"]
 _discovery_cache: Optional[Dict[str, Any]] = None
 # JWKS 客户端缓存（内含密钥集缓存）
 _jwks_client: Optional[pyjwt.PyJWKClient] = None
+# 多 IdP 模式：按 jwks_uri 缓存客户端（每个身份源一把）
+_jwks_clients: Dict[str, pyjwt.PyJWKClient] = {}
 
 
 async def _verify_id_token(
@@ -109,6 +117,104 @@ async def _fetch_discovery() -> Dict[str, Any]:
     return _discovery_cache
 
 
+async def _provider(provider_id: str) -> OidcProvider:
+    """多 IdP 模式：按 id 取身份源并补齐端点；解析不出转 400。"""
+    resolver = get_oidc_provider_resolver()
+    if resolver is None:
+        raise HTTPException(status_code=500, detail="no oidc provider resolver registered")
+    found = resolver.resolve(idp_id=provider_id)
+    if not found:
+        raise HTTPException(status_code=400, detail=f"unknown identity provider: {provider_id}")
+    try:
+        return await fill_provider_endpoints(found)
+    except OidcProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+async def _verify_provider_id_token(
+    provider: OidcProvider,
+    id_token: str,
+    expected_nonce: Optional[str] = None,
+) -> Dict[str, Any]:
+    """按单个身份源的 issuer/audience/jwks 校验 id_token。
+
+    与单 issuer 版本的区别：issuer 与 audience 来自 provider 而非全局 settings，
+    因此一个进程里可以并存任意多个 IdP，互不串味。
+    """
+    if not provider.verify_signature:
+        claims = pyjwt.decode(id_token, options={"verify_signature": False})
+    else:
+        if not provider.jwks_uri:
+            raise HTTPException(status_code=500, detail="idp jwks_uri not configured")
+        client = _jwks_clients.get(provider.jwks_uri)
+        if client is None:
+            client = pyjwt.PyJWKClient(provider.jwks_uri)
+            _jwks_clients[provider.jwks_uri] = client
+        signing_key = client.get_signing_key_from_jwt(id_token)
+        decode_kwargs: Dict[str, Any] = {
+            "key": signing_key.key,
+            "algorithms": _VERIFY_ALGS,
+            "audience": provider.client_id,
+            "options": {"verify_exp": True},
+            "leeway": settings.OIDC_LEEWAY_SECONDS,
+        }
+        if provider.issuer:
+            decode_kwargs["issuer"] = provider.issuer
+        try:
+            claims = pyjwt.decode(id_token, **decode_kwargs)
+        except pyjwt.PyJWTError as exc:
+            raise HTTPException(status_code=401, detail=f"invalid id_token: {exc}")
+
+    if settings.OIDC_NONCE_ENABLED and expected_nonce is not None:
+        if claims.get("nonce") != expected_nonce:
+            raise HTTPException(status_code=401, detail="id_token nonce mismatch")
+    return claims
+
+
+async def _exchange_code_with_provider(
+    provider: OidcProvider, code: str, expected_nonce: Optional[str]
+) -> Dict[str, Any]:
+    """用授权码向**该身份源**换 token，并返回已校验的 claims。"""
+    if not provider.client_secret and provider.token_auth_method != "none":
+        raise HTTPException(status_code=500, detail=f"idp '{provider.id}' client_secret not configured")
+
+    form = {
+        "grant_type": "authorization_code",
+        "code": code,
+        "redirect_uri": settings.OIDC_REDIRECT_URI,
+        "client_id": provider.client_id,
+    }
+    auth = None
+    if provider.token_auth_method == "client_secret_basic":
+        auth = (provider.client_id, provider.client_secret or "")
+    elif provider.token_auth_method != "none":
+        form["client_secret"] = provider.client_secret or ""
+
+    async with httpx.AsyncClient(timeout=10) as client:
+        token_resp = await client.post(
+            provider.token_endpoint, data=form, auth=auth, headers={"Accept": "application/json"}
+        )
+        if token_resp.status_code >= 400:
+            # 不要把 IdP 的原始错误体回给前端（可能含 client_id/redirect 细节）
+            raise HTTPException(
+                status_code=401,
+                detail=f"token exchange failed for idp '{provider.id}': {token_resp.status_code}",
+            )
+        tokens = token_resp.json()
+
+        id_token = tokens.get("id_token")
+        if id_token:
+            return await _verify_provider_id_token(provider, id_token, expected_nonce)
+        if provider.userinfo_endpoint:
+            userinfo_resp = await client.get(
+                provider.userinfo_endpoint,
+                headers={"Authorization": f"Bearer {tokens.get('access_token')}"},
+            )
+            userinfo_resp.raise_for_status()
+            return userinfo_resp.json()
+    raise HTTPException(status_code=401, detail=f"idp '{provider.id}' returned no id_token or userinfo")
+
+
 def _write_audit(
     db: Session,
     status: str,
@@ -139,9 +245,22 @@ def _write_audit(
 
 @router.get("/config")
 async def auth_config() -> Dict[str, Any]:
+    resolver = get_oidc_provider_resolver()
+    if resolver is not None:
+        # 多 IdP 模式：前端列身份源让用户选（或按邮箱域名自动选）
+        providers = [p.to_public() for p in resolver.list_providers()]
+        return {
+            "enabled": bool(providers),
+            "mode": "multi",
+            "providers": providers,
+            "redirect_uri": settings.OIDC_REDIRECT_URI,
+            "verify_signature": settings.OIDC_VERIFY_SIGNATURE,
+            "nonce_enabled": settings.OIDC_NONCE_ENABLED,
+        }
     enabled = settings.OIDC_ENABLED and bool(settings.OIDC_CLIENT_ID)
     return {
         "enabled": enabled,
+        "mode": "single",
         "client_id": settings.OIDC_CLIENT_ID if enabled else None,
         "redirect_uri": settings.OIDC_REDIRECT_URI if enabled else None,
         "verify_signature": settings.OIDC_VERIFY_SIGNATURE,
@@ -150,7 +269,36 @@ async def auth_config() -> Dict[str, Any]:
 
 
 @router.get("/login")
-async def oidc_login(request: Request):
+async def oidc_login(request: Request, idp: Optional[str] = None, email: Optional[str] = None):
+    resolver = get_oidc_provider_resolver()
+    if resolver is not None:
+        # 多 IdP：显式 idp 优先，其次按邮箱域名；都没有且只配了一个就选它
+        provider = resolver.resolve(idp_id=idp, email=email)
+        if provider is None:
+            raise HTTPException(
+                status_code=400,
+                detail="no identity provider matched; pass idp=<id> or email=<user@domain>",
+            )
+        provider = await _provider(provider.id)
+        state = secrets.token_urlsafe(24)
+        nonce = secrets.token_urlsafe(24) if settings.OIDC_NONCE_ENABLED else ""
+        await redis_client.set(
+            f"{PREFIX_OIDC_STATE}{state}",
+            json.dumps({"nonce": nonce, "idp": provider.id}),
+            ex=_STATE_TTL,
+        )
+        params = {
+            "response_type": "code",
+            "client_id": provider.client_id,
+            "redirect_uri": settings.OIDC_REDIRECT_URI,
+            "scope": provider.scopes,
+            "state": state,
+        }
+        params.update(provider.extra_auth_params)
+        if nonce:
+            params["nonce"] = nonce
+        return RedirectResponse(f"{provider.authorization_endpoint}?{urlencode(params)}")
+
     if not (settings.OIDC_ENABLED and settings.OIDC_CLIENT_ID):
         raise HTTPException(status_code=400, detail="OIDC not enabled")
     discovery = await _fetch_discovery()
@@ -200,37 +348,49 @@ async def oidc_callback(
         except json.JSONDecodeError:
             state_record = {}
         expected_nonce = state_record.get("nonce") or None
+        state_idp = state_record.get("idp")
 
-        discovery = await _fetch_discovery()
-        async with httpx.AsyncClient(timeout=10) as client:
-            token_resp = await client.post(
-                discovery["token_endpoint"],
-                data={
-                    "grant_type": "authorization_code",
-                    "code": code,
-                    "redirect_uri": settings.OIDC_REDIRECT_URI,
-                    "client_id": settings.OIDC_CLIENT_ID,
-                    "client_secret": settings.OIDC_CLIENT_SECRET,
-                },
-                headers={"Accept": "application/json"},
-            )
-            token_resp.raise_for_status()
-            tokens = token_resp.json()
+        provider: Optional[OidcProvider] = None
+        discovery: Optional[Dict[str, Any]] = None
+        if state_idp:
+            provider = await _provider(state_idp)
 
-            claims: Dict[str, Any] = {}
-            id_token = tokens.get("id_token")
-            if id_token:
-                claims = await _verify_id_token(id_token, discovery, expected_nonce)
-            elif "userinfo_endpoint" in discovery:
-                userinfo_resp = await client.get(
-                    discovery["userinfo_endpoint"],
-                    headers={"Authorization": f"Bearer {tokens.get('access_token')}"},
+        if provider is not None:
+            claims = await _exchange_code_with_provider(provider, code, expected_nonce)
+        else:
+            discovery = await _fetch_discovery()
+            async with httpx.AsyncClient(timeout=10) as client:
+                token_resp = await client.post(
+                    discovery["token_endpoint"],
+                    data={
+                        "grant_type": "authorization_code",
+                        "code": code,
+                        "redirect_uri": settings.OIDC_REDIRECT_URI,
+                        "client_id": settings.OIDC_CLIENT_ID,
+                        "client_secret": settings.OIDC_CLIENT_SECRET,
+                    },
+                    headers={"Accept": "application/json"},
                 )
-                userinfo_resp.raise_for_status()
-                claims = userinfo_resp.json()
+                token_resp.raise_for_status()
+                tokens = token_resp.json()
+
+                claims: Dict[str, Any] = {}
+                id_token = tokens.get("id_token")
+                if id_token:
+                    claims = await _verify_id_token(id_token, discovery, expected_nonce)
+                elif "userinfo_endpoint" in discovery:
+                    userinfo_resp = await client.get(
+                        discovery["userinfo_endpoint"],
+                        headers={"Authorization": f"Bearer {tokens.get('access_token')}"},
+                    )
+                    userinfo_resp.raise_for_status()
+                    claims = userinfo_resp.json()
 
         identity = resolve_identity(claims)
-        identity.idp = settings.OIDC_ISSUER or discovery.get("issuer") or ""
+        if provider is not None:
+            identity.idp = provider.id
+        else:
+            identity.idp = settings.OIDC_ISSUER or (discovery or {}).get("issuer") or ""
 
         session_token = await issue_session(
             sub=identity.sub,

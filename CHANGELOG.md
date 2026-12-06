@@ -6,6 +6,16 @@
 ## [Unreleased]
 
 ### Added
+- **多身份源扩展点**（`security/oidc.py`，0.5.0）：社区版只认一套 `OIDC_*` 配置，企业客户多个
+  issuer 并存时无法同时完成授权码交换。新增 `OidcProvider`（id/issuer/client_id/secret/端点/
+  `token_auth_method`/`extra_auth_params`）、`OidcProviderResolver` 协议与
+  `register_oidc_provider_resolver()`；注册后 `/auth/login?idp=..|email=..`、
+  `/auth/callback`、`/auth/config` 全部按 provider 执行（跳转、换 token、issuer+audience 验签，
+  JWKS 按 `jwks_uri` 缓存）。**未注册时行为与之前完全一致**（`/auth/config` 多返回 `mode: single`）。
+  state 记录里保存 `idp`，回调据此选择 token 端点——不能由回调参数决定，否则 A 的 code 可拿去
+  B 的端点交换。`fill_provider_endpoints()` 按 issuer 拉 `.well-known` 并缓存，只补空字段，
+  不覆盖显式配置（客户内网别名场景）。测试见 `backend/tests/test_oidc_multi_idp.py`（7 例，真
+  HTTP 身份源 + 真 RSA 验签）。
 - **连接路由钩子**（`mcp_gateway/routing.py`，0.4.0）：多副本部署时 MCP 连接只属于建立它的
   进程，请求被分到别的副本会得到 `MCP server not connected`——能看见失败，看不出原因。
   现在上层可 `register_connection_router()` 注册钩子：连接不在本副本时，工具代理先问归属，
