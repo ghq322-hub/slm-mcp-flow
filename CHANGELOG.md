@@ -6,6 +6,18 @@
 ## [Unreleased]
 
 ### Added
+- **跨副本工具调用转发**（`mcp_gateway/forward.py` + `api/internal.py`，0.6.0，默认关闭）：0.4.0 只能
+  返回 409 让调用方自己重试，而外部客户端通常拿不到副本内网地址，等于把内部拓扑暴露出去还解决不了
+  问题。开启后网关内部把调用转给持有连接的副本，调用方无感：
+  - `MCP_FORWARD_ENABLED=1` + `MCP_FORWARD_TOKEN`（共享串，**为空即视为未启用**——否则内部端点
+    会变成免鉴权的任意工具执行入口）；
+  - 内部端点 `POST /api/internal/mcp/forward` 只执行**本副本确实持有**的连接，不持有返回
+    `409 mcp_server_not_local`，不做二次转发（防环）；`X-MCP-Forward-Hops` 超限返回
+    `409 forward_hop_limit`；token 用 `compare_digest` 比对，不匹配 401；
+  - `MCP_FORWARD_ALLOWED_HOSTS` 限定可转发主机；转发失败（网络/超时/对端 4xx-5xx）**回退 409**，
+    记 `mcp_forward_failed` 带 reason，不把失败伪装成成功；
+  - 鉴权在发起侧完成（白名单/RBAC 已过），内部不重复用户态鉴权，审计带 `user_id`/`request_id`。
+  测试见 `backend/tests/test_mcp_forward.py`（12 例，含真 HTTP 对端与真 ASGI 端点）。
 - **多身份源扩展点**（`security/oidc.py`，0.5.0）：社区版只认一套 `OIDC_*` 配置，企业客户多个
   issuer 并存时无法同时完成授权码交换。新增 `OidcProvider`（id/issuer/client_id/secret/端点/
   `token_auth_method`/`extra_auth_params`）、`OidcProviderResolver` 协议与

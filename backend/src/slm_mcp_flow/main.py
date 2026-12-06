@@ -14,6 +14,7 @@ from slm_mcp_flow.api.audit import router as audit_router
 from slm_mcp_flow.api.auth import router as auth_router
 from slm_mcp_flow.api.enterprise import router as enterprise_router
 from slm_mcp_flow.api.health import router as health_router
+from slm_mcp_flow.api.internal import router as internal_router
 from slm_mcp_flow.api.mcp_servers import restore_servers_from_db
 from slm_mcp_flow.api.mcp_servers import router as mcp_router
 from slm_mcp_flow.api.monitoring import router as monitoring_router
@@ -36,7 +37,7 @@ setup_logging()
 # 开发兜底：首次本地启动自动建表；生产环境以 Alembic 迁移为准（`alembic upgrade head`）。
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="SLM MCP Flow", version="0.5.0")
+app = FastAPI(title="SLM MCP Flow", version="0.6.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -67,6 +68,8 @@ app.include_router(workflow_router, prefix="/api")
 app.include_router(monitoring_router, prefix="/api")
 app.include_router(enterprise_router, prefix="/api")
 app.include_router(plugins_router, prefix="/api")
+# 副本间内部调用：自带 /api/internal 前缀，靠共享 token 鉴权（未启用时返回 503）
+app.include_router(internal_router)
 
 # 多副本：连接在别的副本时返回 409 + 归属 endpoint，而不是朴素 500
 install_mcp_route_handler(app)

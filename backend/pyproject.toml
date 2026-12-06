@@ -1,6 +1,6 @@
 [project]
 name = "slm-mcp-flow-backend"
-version = "0.5.0"
+version = "0.6.0"
 description = "slm-mcp-flow - MCP Agent orchestration framework (Phase 3 ecosystem & commercialization)"
 requires-python = ">=3.11"
 dependencies = [

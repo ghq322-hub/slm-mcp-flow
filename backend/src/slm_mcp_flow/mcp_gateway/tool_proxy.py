@@ -17,10 +17,14 @@ from slm_mcp_flow.agent_runtime.plugins import (
 )
 from slm_mcp_flow.config import settings
 from slm_mcp_flow.db.models import AuditLog, McpServer
+from slm_mcp_flow.mcp_gateway.forward import ForwardError, forward_config, forward_tool_call
 from slm_mcp_flow.mcp_gateway.manager import mcp_manager
 from slm_mcp_flow.mcp_gateway.routing import McpServerOnOtherReplica, resolve_route
 from slm_mcp_flow.utils.logger import logger
 from slm_mcp_flow.utils.security import mask_value, sanitize
+
+# 转发未发生（未启用 / 失败）的哨兵：与"转发成功但结果是 None"区分开
+_NOT_FORWARDED = object()
 
 
 class _WhitelistValidator:
@@ -141,8 +145,50 @@ class ToolProxy:
             return False
         return not isinstance(exc, PermissionError)
 
-    async def _invoke_once(self, server_id: int, tool_name: str, arguments: Dict[str, Any]) -> Any:
-        conn = await self._require_connection(server_id)
+    async def _forward(
+        self,
+        exc: McpServerOnOtherReplica,
+        server_id: int,
+        tool_name: str,
+        arguments: Dict[str, Any],
+        user_id: Optional[str],
+    ) -> Any:
+        """尝试转发到持有连接的副本；未启用或失败都返回哨兵，让上层维持 409 语义。"""
+        cfg = forward_config()
+        if not cfg.enabled:
+            return _NOT_FORWARDED
+        try:
+            return await forward_tool_call(
+                exc.owner_endpoint,
+                server_id=server_id,
+                tool=tool_name,
+                arguments=arguments,
+                user_id=user_id,
+                config=cfg,
+            )
+        except ForwardError as err:
+            # 明确记下失败原因，但不改变对外行为：调用方仍看到 409 + 归属 endpoint
+            logger.warning(
+                "mcp_forward_failed",
+                server_id=server_id,
+                tool=tool_name,
+                owner=exc.owner_endpoint,
+                reason=err.reason,
+                detail=err.detail,
+            )
+            return _NOT_FORWARDED
+
+    async def _invoke_once(self, server_id: int, tool_name: str, arguments: Dict[str, Any],
+                           user_id: Optional[str] = None) -> Any:
+        try:
+            conn = await self._require_connection(server_id)
+        except McpServerOnOtherReplica as exc:
+            # 连接在别的副本：开了转发就替调用方跑一趟，否则维持 409（调用方自己重试）
+            forwarded = await self._forward(exc, server_id, tool_name, arguments, user_id)
+            if forwarded is not _NOT_FORWARDED:
+                return forwarded
+            raise
+
         start = time.monotonic()
         try:
             result = await asyncio.wait_for(
@@ -177,7 +223,7 @@ class ToolProxy:
         self._write_audit("mcp_tool_call", server_id, tool_name, user_id, "started",
                           {"arguments": arguments})
         try:
-            result = await self._invoke_once(server_id, tool_name, arguments)
+            result = await self._invoke_once(server_id, tool_name, arguments, user_id)
             self._write_audit("mcp_tool_call", server_id, tool_name, user_id, "success",
                               {"arguments": arguments, "result": result})
             logger.info("tool_call_success", server_id=server_id, tool=tool_name)
@@ -210,7 +256,7 @@ class ToolProxy:
         for attempt in range(settings.TOOL_MAX_RETRIES + 1):
             attempts = attempt + 1
             try:
-                result = await self._invoke_once(server_id, tool_name, arguments)
+                result = await self._invoke_once(server_id, tool_name, arguments, user_id)
                 self._write_audit(
                     "mcp_tool_call", server_id, tool_name, user_id, "success",
                     {"arguments": arguments, "result": result, "attempts": attempts},
