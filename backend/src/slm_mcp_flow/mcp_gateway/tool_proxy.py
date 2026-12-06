@@ -18,6 +18,7 @@ from slm_mcp_flow.agent_runtime.plugins import (
 from slm_mcp_flow.config import settings
 from slm_mcp_flow.db.models import AuditLog, McpServer
 from slm_mcp_flow.mcp_gateway.manager import mcp_manager
+from slm_mcp_flow.mcp_gateway.routing import McpServerOnOtherReplica, resolve_route
 from slm_mcp_flow.utils.logger import logger
 from slm_mcp_flow.utils.security import mask_value, sanitize
 
@@ -53,10 +54,18 @@ class ToolProxy:
         self.db = db
         self.tenant_id = tenant_id
 
-    async def list_tools(self, server_id: int) -> List[Dict[str, Any]]:
+    async def _require_connection(self, server_id: int):
+        """拿本副本的连接；没有则问路由钩子归属，查得到就明确告知该去哪。"""
         conn = mcp_manager.get_connection(server_id)
-        if not conn or not conn.alive:
-            raise RuntimeError("MCP server not connected")
+        if conn and conn.alive:
+            return conn
+        decision = await resolve_route(server_id)
+        if decision is not None and decision.known:
+            raise McpServerOnOtherReplica(server_id, decision.owner_endpoint)
+        raise RuntimeError("MCP server not connected")
+
+    async def list_tools(self, server_id: int) -> List[Dict[str, Any]]:
+        conn = await self._require_connection(server_id)
         resp = await conn.session.list_tools()
         tools = []
         for tool in resp.tools:
@@ -127,12 +136,13 @@ class ToolProxy:
     @staticmethod
     def _is_retryable(exc: Exception) -> bool:
         # 权限/参数类错误不重试；连接、超时、瞬时故障可重试
+        # "连接在别的副本"重试多少次都一样，只会把延迟放大，必须直接抛出
+        if isinstance(exc, McpServerOnOtherReplica):
+            return False
         return not isinstance(exc, PermissionError)
 
     async def _invoke_once(self, server_id: int, tool_name: str, arguments: Dict[str, Any]) -> Any:
-        conn = mcp_manager.get_connection(server_id)
-        if not conn or not conn.alive:
-            raise RuntimeError("MCP server not connected")
+        conn = await self._require_connection(server_id)
         start = time.monotonic()
         try:
             result = await asyncio.wait_for(

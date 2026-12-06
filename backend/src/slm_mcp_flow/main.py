@@ -28,6 +28,7 @@ from slm_mcp_flow.config import settings
 from slm_mcp_flow.db.session import Base, engine
 from slm_mcp_flow.db.tenant import get_tenant_id
 from slm_mcp_flow.mcp_gateway.manager import mcp_manager
+from slm_mcp_flow.mcp_gateway.routing import install_exception_handler as install_mcp_route_handler
 from slm_mcp_flow.utils.logger import logger, setup_logging
 from slm_mcp_flow.utils.trace import REQUEST_ID_HEADER, SecurityHeadersMiddleware, TraceMiddleware
 
@@ -35,7 +36,7 @@ setup_logging()
 # 开发兜底：首次本地启动自动建表；生产环境以 Alembic 迁移为准（`alembic upgrade head`）。
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="SLM MCP Flow", version="0.3.0")
+app = FastAPI(title="SLM MCP Flow", version="0.4.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -66,6 +67,9 @@ app.include_router(workflow_router, prefix="/api")
 app.include_router(monitoring_router, prefix="/api")
 app.include_router(enterprise_router, prefix="/api")
 app.include_router(plugins_router, prefix="/api")
+
+# 多副本：连接在别的副本时返回 409 + 归属 endpoint，而不是朴素 500
+install_mcp_route_handler(app)
 
 
 @app.exception_handler(Exception)

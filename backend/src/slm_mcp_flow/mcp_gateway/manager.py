@@ -47,6 +47,14 @@ class McpManager:
     def get_connection(self, server_id: int) -> Optional[McpConnection]:
         return self.connections.get(server_id)
 
+    def local_server_ids(self) -> list:
+        """本副本当前持有连接的 server id（商业版注册归属时用来上报）。"""
+        return sorted(self.connections.keys())
+
+    def has_local_connection(self, server_id: int) -> bool:
+        conn = self.connections.get(server_id)
+        return bool(conn and conn.alive)
+
     def get_status(self, server_id: int) -> Optional[Dict[str, Any]]:
         meta = self._meta.get(server_id)
         if not meta:

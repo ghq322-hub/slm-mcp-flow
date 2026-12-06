@@ -6,6 +6,14 @@
 ## [Unreleased]
 
 ### Added
+- **连接路由钩子**（`mcp_gateway/routing.py`，0.4.0）：多副本部署时 MCP 连接只属于建立它的
+  进程，请求被分到别的副本会得到 `MCP server not connected`——能看见失败，看不出原因。
+  现在上层可 `register_connection_router()` 注册钩子：连接不在本副本时，工具代理先问归属，
+  查到就抛 `McpServerOnOtherReplica`（携带持有者 endpoint），全局异常处理器返回
+  `409 mcp_server_on_other_replica` + `X-MCP-Owner-Endpoint`。**社区版不注册钩子时行为与之前
+  完全一致**；`McpManager` 同时新增 `local_server_ids()` / `has_local_connection()` 供上层上报。
+  不做自动转发：转发涉及鉴权、超时、幂等与审计归属，属于网关层职责。
+  测试见 `backend/tests/test_mcp_routing.py`（12 例）。
 - **可复现交付产物**：`scripts/build_release.sh` 一键产出后端 wheel/sdist、离线依赖仓（82 wheels）
   与前端静态产物；`docs/release-manifest.md` 记录组件版本、锁文件 SHA-256 与离线部署步骤。
 - **压测基线与容量说明**（`scripts/load_test.py`、`docs/performance-baseline.md`）：单 worker
