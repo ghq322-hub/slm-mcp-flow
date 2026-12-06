@@ -17,7 +17,10 @@
   - `MCP_FORWARD_ALLOWED_HOSTS` 限定可转发主机；转发失败（网络/超时/对端 4xx-5xx）**回退 409**，
     记 `mcp_forward_failed` 带 reason，不把失败伪装成成功；
   - 鉴权在发起侧完成（白名单/RBAC 已过），内部不重复用户态鉴权，审计带 `user_id`/`request_id`。
-  测试见 `backend/tests/test_mcp_forward.py`（12 例，含真 HTTP 对端与真 ASGI 端点）。
+  测试见 `backend/tests/test_mcp_forward.py`（16 例，含真 HTTP 对端与真 ASGI 端点）。
+  - **列工具同样转发**（`op=list`）：任务执行必然先 `list_tools`，只转发 `call` 时带转发也会在
+    列工具这一步 409，等于转发白开。内部端点按 `op` 分流，`tool_proxy.list_tools` 同样走转发，
+    失败照旧回退 409。
 - **多身份源扩展点**（`security/oidc.py`，0.5.0）：社区版只认一套 `OIDC_*` 配置，企业客户多个
   issuer 并存时无法同时完成授权码交换。新增 `OidcProvider`（id/issuer/client_id/secret/端点/
   `token_auth_method`/`extra_auth_params`）、`OidcProviderResolver` 协议与

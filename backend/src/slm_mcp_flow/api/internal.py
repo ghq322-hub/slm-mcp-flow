@@ -33,7 +33,8 @@ router = APIRouter(prefix="/api/internal", tags=["internal"])
 
 class ForwardIn(BaseModel):
     server_id: int
-    tool: str = Field(..., min_length=1)
+    op: str = "call"
+    tool: str = ""
     arguments: Dict[str, Any] = Field(default_factory=dict)
     user_id: Optional[str] = None
     request_id: Optional[str] = None
@@ -67,6 +68,28 @@ async def forward_tool_call(body: ForwardIn, request: Request):
 
     conn = mcp_manager.get_connection(body.server_id)
     try:
+        if body.op == "list":
+            listed = await asyncio.wait_for(
+                conn.session.list_tools(), timeout=settings.MCP_CALL_TIMEOUT
+            )
+            tools = [
+                {
+                    "name": item.name,
+                    "description": item.description or "",
+                    "inputSchema": (
+                        getattr(item, "input_schema", None)
+                        or getattr(item, "inputSchema", None)
+                        or {"type": "object", "properties": {}}
+                    ),
+                }
+                for item in listed.tools
+            ]
+            logger.info("mcp_forward_listed", server_id=body.server_id, count=len(tools),
+                        request_id=body.request_id)
+            return {"ok": True, "result": tools}
+
+        if not body.tool:
+            return JSONResponse(status_code=400, content={"detail": "tool is required"})
         result = await asyncio.wait_for(
             conn.session.call_tool(body.tool, arguments=body.arguments),
             timeout=settings.MCP_CALL_TIMEOUT,

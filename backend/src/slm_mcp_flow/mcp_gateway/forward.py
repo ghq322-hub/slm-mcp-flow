@@ -117,11 +117,12 @@ async def forward_tool_call(
     owner_endpoint: str,
     *,
     server_id: int,
-    tool: str,
-    arguments: Dict[str, Any],
+    tool: str = "",
+    arguments: Optional[Dict[str, Any]] = None,
     user_id: Optional[str] = None,
     request_id: Optional[str] = None,
     hops: int = 0,
+    op: str = "call",
     config: Optional[ForwardConfig] = None,
 ) -> Any:
     """把一次工具调用转给持有连接的副本，返回它的 ``result``。
@@ -137,9 +138,10 @@ async def forward_tool_call(
 
     url = owner_endpoint.rstrip("/") + FORWARD_PATH
     payload = {
+        "op": op,
         "server_id": server_id,
         "tool": tool,
-        "arguments": arguments,
+        "arguments": arguments or {},
         "user_id": user_id,
         "request_id": request_id,
         "hops": hops + 1,
@@ -173,9 +175,29 @@ async def forward_tool_call(
     logger.info(
         "mcp_tool_forwarded",
         server_id=server_id,
-        tool=tool,
+        tool=tool or op,
+        op=op,
         owner=owner_endpoint,
         latency_ms=elapsed_ms,
         request_id=request_id,
     )
     return body.get("result")
+
+
+async def forward_list_tools(
+    owner_endpoint: str,
+    *,
+    server_id: int,
+    user_id: Optional[str] = None,
+    request_id: Optional[str] = None,
+    config: Optional[ForwardConfig] = None,
+) -> Any:
+    """转发"列工具"。任务执行前必然先列工具，不转发的话带转发也跑不通任务。"""
+    return await forward_tool_call(
+        owner_endpoint,
+        server_id=server_id,
+        user_id=user_id,
+        request_id=request_id,
+        op="list",
+        config=config,
+    )

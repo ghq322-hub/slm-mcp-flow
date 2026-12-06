@@ -17,7 +17,12 @@ from slm_mcp_flow.agent_runtime.plugins import (
 )
 from slm_mcp_flow.config import settings
 from slm_mcp_flow.db.models import AuditLog, McpServer
-from slm_mcp_flow.mcp_gateway.forward import ForwardError, forward_config, forward_tool_call
+from slm_mcp_flow.mcp_gateway.forward import (
+    ForwardError,
+    forward_config,
+    forward_list_tools,
+    forward_tool_call,
+)
 from slm_mcp_flow.mcp_gateway.manager import mcp_manager
 from slm_mcp_flow.mcp_gateway.routing import McpServerOnOtherReplica, resolve_route
 from slm_mcp_flow.utils.logger import logger
@@ -69,7 +74,18 @@ class ToolProxy:
         raise RuntimeError("MCP server not connected")
 
     async def list_tools(self, server_id: int) -> List[Dict[str, Any]]:
-        conn = await self._require_connection(server_id)
+        try:
+            conn = await self._require_connection(server_id)
+        except McpServerOnOtherReplica as exc:
+            # 任务执行前必然先列工具：这里不转发，带转发也跑不通任务
+            cfg = forward_config()
+            if cfg.enabled:
+                try:
+                    return await forward_list_tools(exc.owner_endpoint, server_id=server_id, config=cfg)
+                except ForwardError as err:
+                    logger.warning("mcp_forward_list_failed", server_id=server_id,
+                                   reason=err.reason, detail=err.detail)
+            raise
         resp = await conn.session.list_tools()
         tools = []
         for tool in resp.tools:

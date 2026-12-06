@@ -39,6 +39,8 @@ class _Owner(BaseHTTPRequestHandler):
             "body": body,
         }
         payload = {"ok": True, "result": {"content": [{"type": "text", "text": "remote-result"}]}}
+        if body.get("op") == "list":
+            payload = {"ok": True, "result": [{"name": "echo", "description": "", "inputSchema": {}}]}
         if _Owner.status >= 400:
             payload = {"detail": "boom"}
         raw = json.dumps(payload).encode()
@@ -216,3 +218,55 @@ def test_proxy_falls_back_to_409_when_forward_fails(owner, monkeypatch):
     _proxy_off_local(monkeypatch, owner)
     with pytest.raises(McpServerOnOtherReplica):
         asyncio.run(ToolProxy(db=None, tenant_id="t1")._invoke_once(7, "search", {}, "u1"))
+
+
+# ---------- 列工具也要能转发 ----------
+# 任务执行前必然先 list_tools，不转发的话"带转发也跑不通任务"，这是双副本联调时才暴露的缺口。
+
+def test_forward_list_tools_uses_list_op(owner):
+    result = asyncio.run(fwd.forward_list_tools(owner, server_id=7))
+    assert _Owner.last["body"]["op"] == "list"
+    assert isinstance(result, list)
+
+
+def test_internal_endpoint_serves_list_op(owner, monkeypatch):
+    from slm_mcp_flow.mcp_gateway import tool_proxy as mod
+
+    class _Tool:
+        name = "echo"
+        description = "回显"
+        input_schema = {"type": "object"}
+
+    class _Listed:
+        tools = [_Tool()]
+
+    class _Session:
+        async def list_tools(self):
+            return _Listed()
+
+    class _Conn:
+        alive = True
+        session = _Session()
+
+    monkeypatch.setattr(mod.mcp_manager, "has_local_connection", lambda sid: True)
+    monkeypatch.setattr(mod.mcp_manager, "get_connection", lambda sid: _Conn())
+    client = _client()
+    resp = client.post("/api/internal/mcp/forward",
+                       json={"server_id": 42, "op": "list"},
+                       headers={"X-MCP-Forward-Token": "shared-token"})
+    assert resp.status_code == 200
+    assert resp.json()["result"][0]["name"] == "echo"
+
+
+def test_proxy_list_tools_forwards_when_enabled(owner, monkeypatch):
+    _proxy_off_local(monkeypatch, owner)
+    tools = asyncio.run(ToolProxy(db=None, tenant_id="t1").list_tools(7))
+    assert isinstance(tools, list)
+    assert _Owner.last["body"]["op"] == "list"
+
+
+def test_proxy_list_tools_keeps_409_when_disabled(owner, monkeypatch):
+    monkeypatch.delenv("MCP_FORWARD_ENABLED", raising=False)
+    _proxy_off_local(monkeypatch, owner)
+    with pytest.raises(McpServerOnOtherReplica):
+        asyncio.run(ToolProxy(db=None, tenant_id="t1").list_tools(7))
