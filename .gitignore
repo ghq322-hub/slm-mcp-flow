@@ -26,3 +26,6 @@ frontend/dist/
 # ---- 操作系统 ----
 .DS_Store
 Thumbs.db
+
+# ---- 本地演示脚手架（含 license/密钥，不入库） ----
+.drill/
