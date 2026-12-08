@@ -71,6 +71,14 @@ class Settings(BaseSettings):
     JWT_EXPIRE_MINUTES: int = 720
     # 未启用 OIDC 时是否允许匿名访问（MVP 默认放行）
     ANONYMOUS_ALLOWED: bool = True
+
+    # ---------- 本地账号密码登录（社区版开箱可用） ----------
+    # 开启后前端展示登录页，账号存 rbac_users.password_hash；
+    # 生产环境建议关闭本项、改走 OIDC，避免弱口令风险。
+    LOCAL_AUTH_ENABLED: bool = True
+    # 首次启动自动创建的管理员账号（仅当该用户名不存在时创建）
+    LOCAL_ADMIN_USERNAME: str = "admin"
+    LOCAL_ADMIN_PASSWORD: str = "admin123"
     # 是否校验外部 id_token 签名/iss/aud/exp；联调 IdP 不便时可临时关闭
     OIDC_VERIFY_SIGNATURE: bool = True
     # 可选覆盖项：留空则取 discovery 文档中的 issuer / jwks_uri
@@ -133,6 +141,8 @@ class Settings(BaseSettings):
             problems.append("OIDC_ENABLED=false，生产环境必须启用 OIDC 登录")
         if not self.OIDC_VERIFY_SIGNATURE:
             problems.append("OIDC_VERIFY_SIGNATURE=false 跳过 id_token 验签，生产必须保持开启")
+        if self.LOCAL_AUTH_ENABLED and self.LOCAL_ADMIN_PASSWORD == "admin123":
+            problems.append("LOCAL_ADMIN_PASSWORD 仍为默认口令，生产必须改掉或关闭 LOCAL_AUTH_ENABLED")
         return problems
 
 

@@ -47,6 +47,9 @@ class RbacUser(Base):
     tenant_id = Column(String(64), nullable=False, default="default", index=True)
     username = Column(String(64), nullable=False)
     display_name = Column(String(128), nullable=True)
+    # 本地账号密码登录：PBKDF2 哈希串（pbkdf2_sha256$iter$salt$hash）。
+    # 为 NULL 表示该用户只能走 OIDC/SSO，不允许密码登录。
+    password_hash = Column(String(256), nullable=True)
     created_at = Column(DateTime, default=func.now())
 
 

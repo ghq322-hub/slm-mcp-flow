@@ -34,6 +34,8 @@ def _set_production_compliant(monkeypatch):
     monkeypatch.setattr(settings, "CORS_ORIGINS", "https://app.example.com")
     monkeypatch.setattr(settings, "OIDC_ENABLED", True)
     monkeypatch.setattr(settings, "OIDC_VERIFY_SIGNATURE", True)
+    # 生产基线走 OIDC，不启用本地口令登录
+    monkeypatch.setattr(settings, "LOCAL_AUTH_ENABLED", False)
 
 
 def test_development_returns_no_violations():
@@ -73,3 +75,14 @@ def test_production_compliant_has_no_violations(monkeypatch):
     _set_production_compliant(monkeypatch)
     assert settings.is_production is True
     assert settings.security_violations() == []
+
+
+def test_production_flags_default_local_admin_password(monkeypatch):
+    """开了本地登录却仍用默认口令，生产必须拦住。"""
+    _set_production_compliant(monkeypatch)
+    monkeypatch.setattr(settings, "LOCAL_AUTH_ENABLED", True)
+    monkeypatch.setattr(settings, "LOCAL_ADMIN_PASSWORD", "admin123")
+    assert any("LOCAL_ADMIN_PASSWORD" in p for p in settings.security_violations())
+
+    monkeypatch.setattr(settings, "LOCAL_ADMIN_PASSWORD", "a-strong-rotated-password")
+    assert not any("LOCAL_ADMIN_PASSWORD" in p for p in settings.security_violations())

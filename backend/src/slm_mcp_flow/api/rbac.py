@@ -9,9 +9,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from slm_mcp_flow.config import settings
 from slm_mcp_flow.db.models import RbacRole, RbacToolGrant, RbacUser, RbacUserRole
 from slm_mcp_flow.db.session import get_db
 from slm_mcp_flow.db.tenant import get_tenant_id
+from slm_mcp_flow.security.password import hash_password
 
 router = APIRouter(prefix="/rbac")
 
@@ -30,9 +32,40 @@ def seed_default_roles(db: Session) -> None:
     db.commit()
 
 
+def seed_local_admin(db: Session) -> None:
+    """首次启动时创建本地登录管理员（已存在同名用户则跳过，不覆盖已有口令）。"""
+    if not settings.LOCAL_AUTH_ENABLED:
+        return
+    username = settings.LOCAL_ADMIN_USERNAME
+    exists = (
+        db.query(RbacUser)
+        .filter(RbacUser.tenant_id == "default", RbacUser.username == username)
+        .first()
+    )
+    if exists is not None:
+        # 老库里由 RBAC 页创建的账号没有口令，补一个，便于演示直接登录
+        if not exists.password_hash:
+            exists.password_hash = hash_password(settings.LOCAL_ADMIN_PASSWORD)
+            db.commit()
+        return
+    user = RbacUser(
+        tenant_id="default",
+        username=username,
+        display_name="管理员",
+        password_hash=hash_password(settings.LOCAL_ADMIN_PASSWORD),
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    db.add(RbacUserRole(user_id=user.id, role_code="admin"))
+    db.commit()
+
+
 class UserCreate(BaseModel):
     username: str = Field(..., min_length=1, max_length=64)
     display_name: Optional[str] = None
+    # 可选：填了就允许该账号用密码登录（留空则只能走 SSO）
+    password: Optional[str] = Field(default=None, min_length=8, max_length=128)
 
 
 class RoleAssign(BaseModel):
@@ -66,11 +99,21 @@ def create_user(body: UserCreate, request: Request, db: Session = Depends(get_db
     )
     if exists:
         raise HTTPException(status_code=409, detail="user already exists in this tenant")
-    user = RbacUser(tenant_id=tenant, username=body.username, display_name=body.display_name)
+    user = RbacUser(
+        tenant_id=tenant,
+        username=body.username,
+        display_name=body.display_name,
+        password_hash=hash_password(body.password) if body.password else None,
+    )
     db.add(user)
     db.commit()
     db.refresh(user)
-    return {"id": user.id, "username": user.username, "display_name": user.display_name}
+    return {
+        "id": user.id,
+        "username": user.username,
+        "display_name": user.display_name,
+        "password_login": bool(user.password_hash),
+    }
 
 
 @router.get("/roles")

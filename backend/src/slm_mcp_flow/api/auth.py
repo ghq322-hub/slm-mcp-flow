@@ -26,10 +26,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from slm_mcp_flow.config import settings
-from slm_mcp_flow.db.models import AuditLog
+from slm_mcp_flow.db.models import AuditLog, RbacUser, RbacUserRole
 from slm_mcp_flow.db.redis import PREFIX_EXCHANGE, PREFIX_OIDC_STATE, redis_client
 from slm_mcp_flow.db.session import get_db
 from slm_mcp_flow.security.auth import get_current_user, issue_session, revoke_session
+from slm_mcp_flow.security.password import verify_password
 from slm_mcp_flow.security.oidc import (
     OidcProvider,
     OidcProviderError,
@@ -46,6 +47,14 @@ class ExchangeIn(BaseModel):
     """回调页提交的一次性兑换码。"""
 
     code: str = Field(..., min_length=8, max_length=128)
+
+
+class LocalLoginIn(BaseModel):
+    """本地账号密码登录。"""
+
+    username: str = Field(..., min_length=1, max_length=64)
+    password: str = Field(..., min_length=1, max_length=128)
+    tenant: str = Field(default="default", max_length=64)
 
 _STATE_TTL = 300
 # 一次性兑换码有效期：只够前端回调页立即兑换，越短越安全
@@ -256,6 +265,7 @@ async def auth_config() -> Dict[str, Any]:
             "redirect_uri": settings.OIDC_REDIRECT_URI,
             "verify_signature": settings.OIDC_VERIFY_SIGNATURE,
             "nonce_enabled": settings.OIDC_NONCE_ENABLED,
+            "local_enabled": settings.LOCAL_AUTH_ENABLED,
         }
     enabled = settings.OIDC_ENABLED and bool(settings.OIDC_CLIENT_ID)
     return {
@@ -265,6 +275,8 @@ async def auth_config() -> Dict[str, Any]:
         "redirect_uri": settings.OIDC_REDIRECT_URI if enabled else None,
         "verify_signature": settings.OIDC_VERIFY_SIGNATURE,
         "nonce_enabled": settings.OIDC_NONCE_ENABLED,
+        # 本地账号密码登录是否可用；前端据此决定"直接进后台"还是"先登录"
+        "local_enabled": settings.LOCAL_AUTH_ENABLED,
     }
 
 
@@ -321,6 +333,63 @@ async def oidc_login(request: Request, idp: Optional[str] = None, email: Optiona
         params["nonce"] = nonce
     authorize_url = f"{discovery['authorization_endpoint']}?{urlencode(params)}"
     return RedirectResponse(authorize_url)
+
+
+@router.post("/login")
+async def local_login(body: LocalLoginIn, db: Session = Depends(get_db)) -> Dict[str, Any]:
+    """本地账号密码登录（社区版开箱可用），签发与 OIDC 同一套内部会话 JWT。
+
+    安全约定：
+    - 未开启 LOCAL_AUTH_ENABLED 直接拒绝，避免无意暴露口令入口；
+    - 账号不存在与口令错误返回同一文案，避免枚举用户；
+    - 密码哈希用 PBKDF2-SHA256，存储串自带迭代数，便于后续升级；
+    - 成功/失败都写审计（kind=local_login），失败原因只记"凭据无效"。
+    """
+    if not settings.LOCAL_AUTH_ENABLED:
+        raise HTTPException(status_code=400, detail="local password login disabled")
+
+    user = (
+        db.query(RbacUser)
+        .filter(RbacUser.tenant_id == body.tenant, RbacUser.username == body.username)
+        .first()
+    )
+    ok = user is not None and verify_password(body.password, user.password_hash)
+
+    db.add(
+        AuditLog(
+            tenant_id=body.tenant,
+            kind="local_login",
+            user_id=body.username,
+            status="success" if ok else "error",
+            payload=sanitize({"username": body.username, "tenant": body.tenant}),
+            error=None if ok else "invalid credentials",
+        )
+    )
+    db.commit()
+    if not ok or user is None:
+        raise HTTPException(status_code=401, detail="用户名或密码错误")
+
+    roles = [
+        r.role_code
+        for r in db.query(RbacUserRole).filter(RbacUserRole.user_id == user.id).all()
+    ]
+    token = await issue_session(
+        sub=user.username,
+        username=user.username,
+        name=user.display_name or user.username,
+        tenant=body.tenant,
+        roles=roles,
+    )
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {
+            "username": user.username,
+            "name": user.display_name or user.username,
+            "tenant": body.tenant,
+            "roles": roles,
+        },
+    }
 
 
 @router.get("/callback")

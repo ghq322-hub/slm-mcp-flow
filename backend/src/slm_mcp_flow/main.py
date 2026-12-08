@@ -20,7 +20,7 @@ from slm_mcp_flow.api.mcp_servers import router as mcp_router
 from slm_mcp_flow.api.monitoring import router as monitoring_router
 from slm_mcp_flow.api.plugins import router as plugins_router
 from slm_mcp_flow.api.quota_admin import router as quota_admin_router
-from slm_mcp_flow.api.rbac import router as rbac_router, seed_default_roles
+from slm_mcp_flow.api.rbac import router as rbac_router, seed_default_roles, seed_local_admin
 from slm_mcp_flow.api.tasks import router as task_router
 from slm_mcp_flow.api.usage import router as usage_router
 from slm_mcp_flow.api.workflows import router as workflow_router
@@ -115,6 +115,8 @@ async def startup():
     db = SessionLocal()
     try:
         seed_default_roles(db)
+        # 本地登录：首次启动建管理员账号（已有同名用户则不覆盖口令）
+        seed_local_admin(db)
     finally:
         db.close()
     # 连接只存在进程内存，重启后必须按库里记录重建，否则已注册服务全部不可用
