@@ -4,6 +4,8 @@
 // See the LICENSE file in the project root for license information.
 
 import { useCallback, useEffect, useState } from "react";
+import { Alert, Card, Descriptions, Space, Spin, Table, Tag, Typography } from "antd";
+import type { ColumnsType } from "antd/es/table";
 import { api } from "../lib/api";
 import type { EnterpriseFeatures, EnterpriseFeature } from "../types";
 
@@ -29,56 +31,79 @@ export function Enterprise() {
   }, []);
 
   useEffect(() => {
-    load().catch(() => undefined);
+    void load();
   }, [load]);
 
-  if (error) return <div className="p-6 text-red-600">企业版状态加载失败：{error}</div>;
-  if (!data) return <div className="p-6">加载中…</div>;
+  if (error) return <Alert type="error" showIcon message="企业版状态加载失败" description={error} />;
+  if (!data)
+    return (
+      <Space style={{ padding: 24 }}>
+        <Spin /> <Typography.Text type="secondary">加载中…</Typography.Text>
+      </Space>
+    );
 
   const entries = Object.entries(data.features) as [string, EnterpriseFeature][];
 
+  const columns: ColumnsType<[string, EnterpriseFeature]> = [
+    {
+      title: "能力",
+      width: 180,
+      render: (_, [key]) => <Typography.Text strong>{FEATURE_LABELS[key] ?? key}</Typography.Text>,
+    },
+    { title: "说明", render: (_, [, f]) => <Typography.Text type="secondary">{f.description}</Typography.Text> },
+    {
+      title: "状态",
+      width: 110,
+      render: (_, [, f]) => <Tag color={f.enabled ? "green" : "default"}>{f.enabled ? "已启用" : "未启用"}</Tag>,
+    },
+    {
+      title: "归属",
+      width: 100,
+      render: (_, [, f]) => <Tag color={f.edition === "enterprise" ? "gold" : "blue"}>{f.edition === "enterprise" ? "企业版" : "开源版"}</Tag>,
+    },
+    {
+      title: "配置项",
+      width: 240,
+      render: (_, [, f]) => <Typography.Text code>{f.setting}</Typography.Text>,
+    },
+  ];
+
   return (
-    <div className="p-6 space-y-6">
-      <h2 className="text-xl font-bold">企业版能力状态</h2>
+    <Space direction="vertical" size={16} style={{ width: "100%" }}>
+      <Card size="small">
+        <Descriptions column={{ xs: 1, md: 2 }} size="small">
+          <Descriptions.Item label="版本">
+            <Tag color={data.edition === "enterprise" ? "gold" : "blue"}>
+              {data.edition === "enterprise" ? "企业版" : "社区开源版"}
+            </Tag>
+          </Descriptions.Item>
+          <Descriptions.Item label="闭源扩展">
+            {data.enterprise_extension_loaded ? (
+              <Space size={6}>
+                <Tag color="green">已加载</Tag>
+                <Typography.Text code>{data.enterprise_package}</Typography.Text>
+              </Space>
+            ) : (
+              <Tag>未加载（社区兜底）</Tag>
+            )}
+          </Descriptions.Item>
+        </Descriptions>
+      </Card>
 
-      <section className="flex items-center gap-4 text-sm">
-        <span className="border rounded px-3 py-1">
-          版本：{data.edition === "enterprise" ? "企业版" : "社区开源版"}
-        </span>
-        <span className="border rounded px-3 py-1">
-          闭源扩展：{data.enterprise_extension_loaded ? `已加载（${data.enterprise_package}）` : "未加载（社区兜底）"}
-        </span>
-      </section>
+      <Card size="small" title={`能力清单（${entries.length}）`}>
+        <Table<[string, EnterpriseFeature]>
+          rowKey={([key]) => key}
+          size="small"
+          columns={columns}
+          dataSource={entries}
+          pagination={false}
+          scroll={{ x: 900 }}
+        />
+      </Card>
 
-      <section>
-        <h3 className="font-semibold mb-2">能力清单</h3>
-        <table className="w-full text-sm border-collapse">
-          <thead>
-            <tr>
-              <th className="border p-2 text-left">能力</th>
-              <th className="border p-2 text-left">说明</th>
-              <th className="border p-2 text-left">状态</th>
-              <th className="border p-2 text-left">归属</th>
-              <th className="border p-2 text-left">配置项</th>
-            </tr>
-          </thead>
-          <tbody>
-            {entries.map(([key, f]) => (
-              <tr key={key}>
-                <td className="border p-2">{FEATURE_LABELS[key] ?? key}</td>
-                <td className="border p-2">{f.description}</td>
-                <td className="border p-2">{f.enabled ? "已启用" : "未启用"}</td>
-                <td className="border p-2">{f.edition === "enterprise" ? "企业版" : "开源版"}</td>
-                <td className="border p-2 font-mono text-xs">{f.setting}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-
-      <p className="text-xs text-gray-500">
+      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
         专属技术支持为商业授权项，不包含在开源代码内；企业增强实现随闭源扩展包交付。
-      </p>
-    </div>
+      </Typography.Text>
+    </Space>
   );
 }

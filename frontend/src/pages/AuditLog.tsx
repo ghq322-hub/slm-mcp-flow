@@ -4,52 +4,87 @@
 // See the LICENSE file in the project root for license information.
 
 import { useEffect, useState } from "react";
+import { Button, Card, Space, Table, Tag, Typography } from "antd";
+import type { ColumnsType } from "antd/es/table";
+import { ReloadOutlined } from "@ant-design/icons";
 import { api } from "../lib/api";
 import type { AuditRow } from "../types";
 
 export function AuditLogPage() {
   const [logs, setLogs] = useState<AuditRow[]>([]);
+  const [loading, setLoading] = useState(false);
 
   const load = async () => {
-    const { data } = await api.get<AuditRow[]>("/audit/logs");
-    setLogs(data);
+    setLoading(true);
+    try {
+      const { data } = await api.get<AuditRow[]>("/audit/logs");
+      setLogs(data);
+    } catch {
+      // 审计接口不可用时保持空表，不阻塞页面
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
-    load().catch(() => undefined);
+    void load();
   }, []);
 
+  const columns: ColumnsType<AuditRow> = [
+    { title: "ID", dataIndex: "id", width: 70 },
+    {
+      title: "类型",
+      dataIndex: "kind",
+      width: 130,
+      render: (v: string) => <Tag color="geekblue">{v}</Tag>,
+    },
+    { title: "工具", dataIndex: "tool_name", width: 140, render: (v) => v ?? "—" },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 100,
+      render: (v: string) => <Tag color={v === "ok" || v === "success" ? "green" : "orange"}>{v}</Tag>,
+    },
+    { title: "用户", dataIndex: "user_id", width: 120, render: (v) => v ?? "—" },
+    {
+      title: "时间",
+      dataIndex: "created_at",
+      width: 180,
+      render: (v: string) => <Typography.Text type="secondary">{v?.replace("T", " ")}</Typography.Text>,
+    },
+  ];
+
   return (
-    <div className="p-6">
-      <h2 className="text-xl font-bold mb-4">审计日志</h2>
-      <table className="w-full border-collapse text-sm">
-        <thead>
-          <tr>
-            <th className="border p-2">ID</th>
-            <th className="border p-2">类型</th>
-            <th className="border p-2">工具</th>
-            <th className="border p-2">状态</th>
-            <th className="border p-2">时间</th>
-            <th className="border p-2">详情（已脱敏）</th>
-          </tr>
-        </thead>
-        <tbody>
-          {logs.map((row) => (
-            <tr key={row.id}>
-              <td className="border p-2">{row.id}</td>
-              <td className="border p-2">{row.kind}</td>
-              <td className="border p-2">{row.tool_name ?? "-"}</td>
-              <td className="border p-2">{row.status}</td>
-              <td className="border p-2">{row.created_at}</td>
-              <td className="border p-2">
-                <pre className="text-xs max-h-32 overflow-auto">
-                  {JSON.stringify(row.payload, null, 2)}
-                </pre>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Card
+      size="small"
+      title={`审计日志（${logs.length}）`}
+      extra={
+        <Button size="small" icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
+          刷新
+        </Button>
+      }
+    >
+      <Table<AuditRow>
+        rowKey="id"
+        size="small"
+        loading={loading}
+        columns={columns}
+        dataSource={logs}
+        scroll={{ x: 800 }}
+        pagination={{ pageSize: 20, showSizeChanger: false }}
+        expandable={{
+          expandedRowRender: (row) => (
+            <Space direction="vertical" size={4} style={{ width: "100%" }}>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                详情（已脱敏）
+              </Typography.Text>
+              <pre style={{ margin: 0, fontSize: 12, background: "#fafafa", padding: 12, borderRadius: 6 }}>
+                {JSON.stringify(row.payload, null, 2)}
+              </pre>
+            </Space>
+          ),
+        }}
+      />
+    </Card>
   );
 }

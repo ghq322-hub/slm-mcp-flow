@@ -4,106 +4,180 @@
 // See the LICENSE file in the project root for license information.
 
 import { useCallback, useEffect, useState } from "react";
+import { Badge, Button, Card, Col, Row, Space, Statistic, Switch, Table, Tag, Typography } from "antd";
+import type { ColumnsType } from "antd/es/table";
+import { CheckCircleOutlined, ReloadOutlined } from "@ant-design/icons";
 import { api } from "../lib/api";
 import type { AlertRow, ToolMetricRow } from "../types";
+
+const LEVEL_COLOR: Record<string, string> = {
+  critical: "red",
+  error: "red",
+  warning: "orange",
+  info: "blue",
+};
 
 export function Monitoring() {
   const [metrics, setMetrics] = useState<ToolMetricRow[]>([]);
   const [alerts, setAlerts] = useState<AlertRow[]>([]);
   const [onlyUnacked, setOnlyUnacked] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
-    const [m, a] = await Promise.all([
-      api.get<ToolMetricRow[]>("/monitoring/metrics", { params: { limit: 100 } }),
-      api.get<AlertRow[]>("/monitoring/alerts", { params: { limit: 100, only_unacked: onlyUnacked } }),
-    ]);
-    setMetrics(m.data);
-    setAlerts(a.data);
+    setLoading(true);
+    try {
+      const [m, a] = await Promise.all([
+        api.get<ToolMetricRow[]>("/monitoring/metrics", { params: { limit: 100 } }),
+        api.get<AlertRow[]>("/monitoring/alerts", { params: { limit: 100, only_unacked: onlyUnacked } }),
+      ]);
+      setMetrics(m.data);
+      setAlerts(a.data);
+    } catch {
+      // 监控接口异常时保持已有数据
+    } finally {
+      setLoading(false);
+    }
   }, [onlyUnacked]);
 
   useEffect(() => {
-    load().catch(() => undefined);
+    void load();
   }, [load]);
 
   const ack = async (id: number) => {
     await api.post(`/monitoring/alerts/${id}/ack`);
-    load().catch(() => undefined);
+    void load();
   };
 
+  const unacked = alerts.filter((a) => !a.acknowledged).length;
+  const errorCalls = metrics.filter((m) => m.status !== "ok").length;
+  const avgLatency = metrics.length
+    ? Math.round(metrics.reduce((s, m) => s + (m.latency_ms ?? 0), 0) / metrics.length)
+    : 0;
+
+  const alertColumns: ColumnsType<AlertRow> = [
+    {
+      title: "级别",
+      dataIndex: "level",
+      width: 100,
+      render: (v: string) => <Tag color={LEVEL_COLOR[v] ?? "default"}>{v}</Tag>,
+    },
+    { title: "工具", dataIndex: "tool_name", width: 140, render: (v) => v ?? "—" },
+    { title: "内容", dataIndex: "message", ellipsis: true },
+    {
+      title: "时间",
+      dataIndex: "created_at",
+      width: 170,
+      render: (v: string) => <Typography.Text type="secondary">{v?.replace("T", " ")}</Typography.Text>,
+    },
+    {
+      title: "状态",
+      dataIndex: "acknowledged",
+      width: 110,
+      render: (v: number) => (v ? <Tag color="green">已确认</Tag> : <Tag color="orange">未确认</Tag>),
+    },
+    {
+      title: "操作",
+      width: 100,
+      render: (_, row) =>
+        row.acknowledged ? null : (
+          <Button size="small" icon={<CheckCircleOutlined />} onClick={() => void ack(row.id)}>
+            确认
+          </Button>
+        ),
+    },
+  ];
+
+  const metricColumns: ColumnsType<ToolMetricRow> = [
+    {
+      title: "时间",
+      dataIndex: "created_at",
+      width: 170,
+      render: (v: string) => <Typography.Text type="secondary">{v?.replace("T", " ")}</Typography.Text>,
+    },
+    { title: "工具", dataIndex: "tool_name", width: 160, render: (v) => v ?? "—" },
+    {
+      title: "耗时 (ms)",
+      dataIndex: "latency_ms",
+      width: 120,
+      render: (v: number) => (
+        <Typography.Text type={v > 3000 ? "danger" : undefined}>{v}</Typography.Text>
+      ),
+    },
+    {
+      title: "状态",
+      dataIndex: "status",
+      width: 100,
+      render: (v: string) => <Tag color={v === "ok" ? "green" : "red"}>{v}</Tag>,
+    },
+    { title: "错误", dataIndex: "error", render: (v) => v ?? "—" },
+  ];
+
   return (
-    <div className="p-6 space-y-6">
-      <h2 className="text-xl font-bold">SLA 监控与告警</h2>
+    <Space direction="vertical" size={16} style={{ width: "100%" }}>
+      <Row gutter={[12, 12]}>
+        <Col xs={8}>
+          <Card size="small">
+            <Statistic
+              title="未确认告警"
+              value={unacked}
+              valueStyle={{ color: unacked ? "#dc2626" : undefined, fontSize: 22 }}
+            />
+          </Card>
+        </Col>
+        <Col xs={8}>
+          <Card size="small">
+            <Statistic title="异常调用（近 100 条）" value={errorCalls} valueStyle={{ fontSize: 22 }} />
+          </Card>
+        </Col>
+        <Col xs={8}>
+          <Card size="small">
+            <Statistic title="平均耗时 (ms)" value={avgLatency} valueStyle={{ fontSize: 22 }} />
+          </Card>
+        </Col>
+      </Row>
 
-      <div className="flex items-center gap-3">
-        <label className="text-sm flex items-center gap-1">
-          <input
-            type="checkbox"
-            checked={onlyUnacked}
-            onChange={(e) => setOnlyUnacked(e.target.checked)}
-          />
-          仅看未确认告警
-        </label>
-      </div>
+      <Card
+        size="small"
+        title={
+          <Space size={8}>
+            告警记录
+            <Badge count={unacked} size="small" />
+          </Space>
+        }
+        extra={
+          <Space size={12}>
+            <Space size={6}>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                仅看未确认
+              </Typography.Text>
+              <Switch size="small" checked={onlyUnacked} onChange={setOnlyUnacked} />
+            </Space>
+            <Button size="small" icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
+              刷新
+            </Button>
+          </Space>
+        }
+      >
+        <Table<AlertRow>
+          rowKey="id"
+          size="small"
+          columns={alertColumns}
+          dataSource={alerts}
+          pagination={{ pageSize: 8, showSizeChanger: false }}
+          scroll={{ x: 900 }}
+        />
+      </Card>
 
-      <section>
-        <h3 className="font-semibold mb-2">告警记录</h3>
-        <table className="w-full text-sm border-collapse">
-          <thead>
-            <tr>
-              <th className="border p-2">级别</th>
-              <th className="border p-2">工具</th>
-              <th className="border p-2">内容</th>
-              <th className="border p-2">时间</th>
-              <th className="border p-2">状态</th>
-              <th className="border p-2">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {alerts.map((a) => (
-              <tr key={a.id}>
-                <td className="border p-2">{a.level}</td>
-                <td className="border p-2">{a.tool_name ?? "-"}</td>
-                <td className="border p-2">{a.message}</td>
-                <td className="border p-2">{a.created_at}</td>
-                <td className="border p-2">{a.acknowledged ? "已确认" : "未确认"}</td>
-                <td className="border p-2">
-                  {!a.acknowledged && (
-                    <button onClick={() => ack(a.id)} className="border rounded px-2 py-1">
-                      确认
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-
-      <section>
-        <h3 className="font-semibold mb-2">工具调用指标</h3>
-        <table className="w-full text-sm border-collapse">
-          <thead>
-            <tr>
-              <th className="border p-2">时间</th>
-              <th className="border p-2">工具</th>
-              <th className="border p-2">耗时(ms)</th>
-              <th className="border p-2">状态</th>
-              <th className="border p-2">错误</th>
-            </tr>
-          </thead>
-          <tbody>
-            {metrics.map((m) => (
-              <tr key={m.id}>
-                <td className="border p-2">{m.created_at}</td>
-                <td className="border p-2">{m.tool_name ?? "-"}</td>
-                <td className="border p-2">{m.latency_ms}</td>
-                <td className="border p-2">{m.status}</td>
-                <td className="border p-2">{m.error ?? "-"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-    </div>
+      <Card size="small" title="工具调用指标">
+        <Table<ToolMetricRow>
+          rowKey="id"
+          size="small"
+          columns={metricColumns}
+          dataSource={metrics}
+          pagination={{ pageSize: 8, showSizeChanger: false }}
+          scroll={{ x: 800 }}
+        />
+      </Card>
+    </Space>
   );
 }

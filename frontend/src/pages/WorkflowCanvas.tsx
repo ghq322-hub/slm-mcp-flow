@@ -17,6 +17,28 @@ import ReactFlow, {
   type Node,
 } from "reactflow";
 import "reactflow/dist/style.css";
+import {
+  App,
+  Button,
+  Card,
+  Col,
+  Divider,
+  Input,
+  InputNumber,
+  Row,
+  Select,
+  Space,
+  Tag,
+  Typography,
+} from "antd";
+import {
+  CloudUploadOutlined,
+  CopyOutlined,
+  FileAddOutlined,
+  InboxOutlined,
+  PlayCircleOutlined,
+  SaveOutlined,
+} from "@ant-design/icons";
 import { api } from "../lib/api";
 import { streamPost } from "../lib/sse";
 import type { FlowNodeType, WorkflowTemplate } from "../types";
@@ -39,12 +61,27 @@ const STATUS_LABEL: Record<string, string> = {
   archived: "已归档",
 };
 
+const STATUS_COLOR: Record<string, string> = {
+  draft: "default",
+  published: "green",
+  archived: "orange",
+};
+
 function CardNode({ data }: any) {
   return (
-    <div className="border rounded px-3 py-2 bg-white shadow-sm min-w-[120px]">
+    <div
+      style={{
+        border: "1px solid #d9d9d9",
+        borderRadius: 8,
+        padding: "6px 10px",
+        background: "#fff",
+        boxShadow: "0 1px 3px rgba(0,0,0,0.08)",
+        minWidth: 120,
+      }}
+    >
       <Handle type="target" position={Position.Left} />
-      <div className="text-xs text-gray-500">{data.type}</div>
-      <div className="text-sm font-semibold">{data.label}</div>
+      <div style={{ fontSize: 11, color: "#8c8c8c" }}>{data.type}</div>
+      <div style={{ fontSize: 13, fontWeight: 600 }}>{data.label}</div>
       <Handle type="source" position={Position.Right} />
     </div>
   );
@@ -64,6 +101,17 @@ type FlowNodeData = { type: FlowNodeType; label: string; config?: Record<string,
 const EMPTY_DEF: NestedDefinition = { nodes: [], edges: [] };
 const COND_OPS = ["eq", "contains", "gt", "lt", "default"];
 
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <Space direction="vertical" size={2} style={{ width: "100%" }}>
+      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        {label}
+      </Typography.Text>
+      {children}
+    </Space>
+  );
+}
+
 function NodeConfigPanel({
   node,
   onPatchNode,
@@ -78,52 +126,50 @@ function NodeConfigPanel({
   const type = node.data.type;
 
   return (
-    <div className="space-y-3">
-      <div>
-        <div className="text-xs text-gray-500 mb-1">标签</div>
-        <input
+    <Space direction="vertical" size={12} style={{ width: "100%" }}>
+      <Field label="标签">
+        <Input
+          size="small"
           value={node.data.label}
           onChange={(e) => onPatchNode(node.id, { label: e.target.value })}
-          className="border rounded px-2 py-1 text-sm w-full"
         />
-      </div>
+      </Field>
 
       {type === "llm" && (
-        <div>
-          <div className="text-xs text-gray-500 mb-1">系统提示词</div>
-          <textarea
+        <Field label="系统提示词">
+          <Input.TextArea
             value={cfg.prompt ?? ""}
             onChange={(e) => setCfg({ prompt: e.target.value })}
-            rows={4}
-            className="border rounded px-2 py-1 text-sm w-full"
+            autoSize={{ minRows: 4, maxRows: 8 }}
           />
-        </div>
+        </Field>
       )}
 
       {type === "tool" && (
         <>
-          <div className="flex gap-2">
-            <div className="flex-1">
-              <div className="text-xs text-gray-500 mb-1">服务 ID</div>
-              <input
-                type="number"
-                value={cfg.server_id ?? ""}
-                onChange={(e) => setCfg({ server_id: Number(e.target.value) })}
-                className="border rounded px-2 py-1 text-sm w-full"
-              />
-            </div>
-            <div className="flex-1">
-              <div className="text-xs text-gray-500 mb-1">工具名</div>
-              <input
-                value={cfg.tool_name ?? ""}
-                onChange={(e) => setCfg({ tool_name: e.target.value })}
-                className="border rounded px-2 py-1 text-sm w-full"
-              />
-            </div>
-          </div>
-          <div>
-            <div className="text-xs text-gray-500 mb-1">参数 JSON</div>
-            <textarea
+          <Row gutter={8}>
+            <Col span={10}>
+              <Field label="服务 ID">
+                <InputNumber
+                  size="small"
+                  style={{ width: "100%" }}
+                  value={cfg.server_id ?? null}
+                  onChange={(v) => setCfg({ server_id: v === null ? undefined : Number(v) })}
+                />
+              </Field>
+            </Col>
+            <Col span={14}>
+              <Field label="工具名">
+                <Input
+                  size="small"
+                  value={cfg.tool_name ?? ""}
+                  onChange={(e) => setCfg({ tool_name: e.target.value })}
+                />
+              </Field>
+            </Col>
+          </Row>
+          <Field label="参数 JSON">
+            <Input.TextArea
               value={JSON.stringify(cfg.arguments ?? {}, null, 2)}
               onChange={(e) => {
                 try {
@@ -132,122 +178,111 @@ function NodeConfigPanel({
                   /* 保留待修正 */
                 }
               }}
-              rows={3}
-              className="border rounded px-2 py-1 text-sm w-full font-mono"
+              autoSize={{ minRows: 3, maxRows: 8 }}
+              style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 12 }}
             />
-          </div>
+          </Field>
         </>
       )}
 
       {type === "condition" && (
-        <div className="space-y-2">
-          <div>
-            <div className="text-xs text-gray-500 mb-1">变量</div>
-            <input
+        <>
+          <Field label="变量">
+            <Input
+              size="small"
               value={cfg.variable ?? "last_output"}
               onChange={(e) => setCfg({ variable: e.target.value })}
-              className="border rounded px-2 py-1 text-sm w-full"
             />
-          </div>
-          <div className="flex gap-2">
-            <div className="flex-1">
-              <div className="text-xs text-gray-500 mb-1">比较</div>
-              <select
-                value={cfg.op ?? "default"}
-                onChange={(e) => setCfg({ op: e.target.value })}
-                className="border rounded px-1 py-1 text-sm w-full"
-              >
-                {COND_OPS.map((op) => (
-                  <option key={op} value={op}>
-                    {op}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex-1">
-              <div className="text-xs text-gray-500 mb-1">值</div>
-              <input
-                value={cfg.value ?? ""}
-                onChange={(e) => setCfg({ value: e.target.value })}
-                className="border rounded px-2 py-1 text-sm w-full"
-              />
-            </div>
-          </div>
-        </div>
+          </Field>
+          <Row gutter={8}>
+            <Col span={10}>
+              <Field label="比较">
+                <Select
+                  size="small"
+                  style={{ width: "100%" }}
+                  value={cfg.op ?? "default"}
+                  onChange={(v) => setCfg({ op: v })}
+                  options={COND_OPS.map((op) => ({ value: op, label: op }))}
+                />
+              </Field>
+            </Col>
+            <Col span={14}>
+              <Field label="值">
+                <Input size="small" value={cfg.value ?? ""} onChange={(e) => setCfg({ value: e.target.value })} />
+              </Field>
+            </Col>
+          </Row>
+        </>
       )}
 
       {type === "subgraph" && (
-        <div>
-          <div className="text-xs text-gray-500 mb-1">嵌套子图定义</div>
+        <Field label="嵌套子图定义">
           <NestedDefinitionEditor
             value={cfg.definition ?? EMPTY_DEF}
             onChange={(definition) => setCfg({ definition })}
           />
-        </div>
+        </Field>
       )}
 
       {type === "loop" && (
-        <div className="space-y-2">
-          <div className="flex gap-2 items-center">
-            <div className="flex-1">
-              <div className="text-xs text-gray-500 mb-1">最大迭代</div>
-              <input
-                type="number"
-                value={cfg.max_iterations ?? 10}
-                onChange={(e) => setCfg({ max_iterations: Number(e.target.value) })}
-                className="border rounded px-2 py-1 text-sm w-full"
-              />
-            </div>
-          </div>
-          <div className="text-xs text-gray-500">退出条件（满足即退出）</div>
-          <div className="flex gap-2">
-            <input
+        <>
+          <Field label="最大迭代">
+            <InputNumber
+              size="small"
+              style={{ width: "100%" }}
+              value={cfg.max_iterations ?? 10}
+              onChange={(v) => setCfg({ max_iterations: Number(v ?? 10) })}
+            />
+          </Field>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            退出条件（满足即退出）
+          </Typography.Text>
+          <Space size={6} style={{ width: "100%" }}>
+            <Input
+              size="small"
               placeholder="变量"
               value={cfg.condition?.variable ?? "last_output"}
               onChange={(e) => setCfg({ condition: { ...(cfg.condition ?? {}), variable: e.target.value } })}
-              className="border rounded px-1 py-1 text-sm flex-1"
             />
-            <select
+            <Select
+              size="small"
+              style={{ width: 110 }}
               value={cfg.condition?.op ?? "default"}
-              onChange={(e) => setCfg({ condition: { ...(cfg.condition ?? {}), op: e.target.value } })}
-              className="border rounded px-1 py-1 text-sm"
-            >
-              {COND_OPS.map((op) => (
-                <option key={op} value={op}>
-                  {op}
-                </option>
-              ))}
-            </select>
-            <input
+              onChange={(v) => setCfg({ condition: { ...(cfg.condition ?? {}), op: v } })}
+              options={COND_OPS.map((op) => ({ value: op, label: op }))}
+            />
+            <Input
+              size="small"
               placeholder="值"
               value={cfg.condition?.value ?? ""}
               onChange={(e) => setCfg({ condition: { ...(cfg.condition ?? {}), value: e.target.value } })}
-              className="border rounded px-1 py-1 text-sm flex-1"
             />
-          </div>
-          <div className="text-xs text-gray-500 mb-1">循环体子图定义</div>
-          <NestedDefinitionEditor
-            value={cfg.definition ?? EMPTY_DEF}
-            onChange={(definition) => setCfg({ definition })}
-          />
-        </div>
+          </Space>
+          <Field label="循环体子图定义">
+            <NestedDefinitionEditor
+              value={cfg.definition ?? EMPTY_DEF}
+              onChange={(definition) => setCfg({ definition })}
+            />
+          </Field>
+        </>
       )}
-    </div>
+    </Space>
   );
 }
 
 export function WorkflowCanvas() {
+  const { message } = App.useApp();
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNodeData>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge[]>([]);
   const [name, setName] = useState("未命名流程");
   const [description, setDescription] = useState("");
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
   const [currentId, setCurrentId] = useState<number | null>(null);
-  const [grayInput, setGrayInput] = useState("0");
-  const [message, setMessage] = useState("");
+  const [grayInput, setGrayInput] = useState<number>(0);
   const [runQuery, setRunQuery] = useState("");
   const [runLogs, setRunLogs] = useState<string[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
 
   const selected = nodes.find((n) => n.id === selectedId) ?? null;
 
@@ -255,14 +290,10 @@ export function WorkflowCanvas() {
     setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)));
 
   const patchConfig = (id: string, config: Record<string, any>) =>
-    setNodes((ns) =>
-      ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, config } } : n))
-    );
-
-  const getConfig = (): Record<string, any> => selected?.data.config ?? {};
+    setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, config } } : n)));
 
   const loadTemplates = useCallback(async () => {
-    const { data } = await api.get<WorkflowTemplate[]>("/workflows");
+    const { data } = await api.get<WorkflowTemplate[]>("/workflows/");
     setTemplates(data);
   }, []);
 
@@ -278,13 +309,7 @@ export function WorkflowCanvas() {
   const addNode = (type: FlowNodeType) => {
     const id = `n${idSeq++}`;
     const position = { x: 80 + nodes.length * 60, y: 80 + nodes.length * 60 };
-    const node: Node<FlowNodeData> = {
-      id,
-      type,
-      position,
-      data: { type, label: NODE_LABEL[type] },
-    };
-    setNodes((ns) => [...ns, node]);
+    setNodes((ns) => [...ns, { id, type, position, data: { type, label: NODE_LABEL[type] } }]);
   };
 
   const save = async () => {
@@ -298,13 +323,13 @@ export function WorkflowCanvas() {
         const { data } = await api.put<WorkflowTemplate>(`/workflows/${currentId}`, payload);
         setCurrentId(data.id);
       } else {
-        const { data } = await api.post<WorkflowTemplate>("/workflows", payload);
+        const { data } = await api.post<WorkflowTemplate>("/workflows/", payload);
         setCurrentId(data.id);
       }
-      setMessage("已保存");
+      message.success("已保存");
       await loadTemplates();
     } catch (e: any) {
-      setMessage(e?.response?.data?.detail ?? String(e));
+      message.error(e?.response?.data?.detail ?? String(e));
     }
   };
 
@@ -313,7 +338,7 @@ export function WorkflowCanvas() {
     setCurrentId(data.id);
     setName(data.name);
     setDescription(data.description ?? "");
-    setGrayInput(String(data.gray_percent ?? 0));
+    setGrayInput(Number(data.gray_percent ?? 0));
     setNodes(
       (data.definition.nodes ?? []).map((n) => ({
         id: n.id,
@@ -322,13 +347,7 @@ export function WorkflowCanvas() {
         data: { type: n.type, label: n.data.label, config: n.data.config },
       }))
     );
-    setEdges(
-      (data.definition.edges ?? []).map((e) => ({
-        id: e.id,
-        source: e.source,
-        target: e.target,
-      }))
-    );
+    setEdges((data.definition.edges ?? []).map((e) => ({ id: e.id, source: e.source, target: e.target })));
   };
 
   const run = async () => {
@@ -337,33 +356,35 @@ export function WorkflowCanvas() {
       edges: edges.map((e) => ({ id: e.id, source: e.source, target: e.target })),
     };
     setRunLogs([]);
+    setRunning(true);
     await streamPost(
       "/api/workflows/run",
       { definition, user_query: runQuery },
       (ev) => setRunLogs((ls) => [...ls, JSON.stringify(ev)]),
       (err) => setRunLogs((ls) => [...ls, `error: ${err}`])
     );
+    setRunning(false);
   };
 
   const publish = async () => {
     if (!currentId) return;
     const gray_percent = Math.max(0, Math.min(100, Number(grayInput) || 0));
     await api.post(`/workflows/${currentId}/publish`, { gray_percent });
-    setMessage("已发布");
+    message.success("已发布");
     await loadTemplates();
   };
 
   const archive = async () => {
     if (!currentId) return;
     await api.post(`/workflows/${currentId}/archive`);
-    setMessage("已归档");
+    message.success("已归档");
     await loadTemplates();
   };
 
   const cloneVersion = async () => {
     if (!currentId) return;
     const { data } = await api.post<WorkflowTemplate>(`/workflows/${currentId}/clone-version`);
-    setMessage(`已克隆为 v${data.version} 草稿`);
+    message.success(`已克隆为 v${data.version} 草稿`);
     await load(data.id);
   };
 
@@ -373,102 +394,139 @@ export function WorkflowCanvas() {
     setEdges([]);
     setName("未命名流程");
     setDescription("");
+    setSelectedId(null);
   };
 
   return (
-    <div className="p-6 space-y-4">
-      <h2 className="text-xl font-bold">工作流画布</h2>
-
-      <div className="flex gap-3 items-center flex-wrap">
-        <input value={name} onChange={(e) => setName(e.target.value)} className="border rounded px-2 py-1" />
-        <input
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder="描述"
-          className="border rounded px-2 py-1"
-        />
-        <select onChange={(e) => e.target.value && load(Number(e.target.value))} value={currentId ?? ""}>
-          <option value="">加载已有模板</option>
-          {templates.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name} v{t.version}（{STATUS_LABEL[t.status] ?? t.status}）
-            </option>
-          ))}
-        </select>
-        <button onClick={save} className="bg-blue-600 text-white rounded px-3 py-1">保存模板</button>
-        <button onClick={reset} className="border rounded px-3 py-1">新建</button>
-        <label className="flex items-center gap-1 text-sm">
-          灰度%
-          <input
-            type="number"
-            min={0}
-            max={100}
-            value={grayInput}
-            onChange={(e) => setGrayInput(e.target.value)}
-            className="border rounded px-1 py-1 w-16"
+    <Space direction="vertical" size={12} style={{ width: "100%" }}>
+      <Card size="small">
+        <Space size={10} wrap>
+          <Input value={name} onChange={(e) => setName(e.target.value)} style={{ width: 200 }} prefix="名称" />
+          <Input
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="描述"
+            style={{ width: 220 }}
           />
-        </label>
-        <button onClick={publish} disabled={!currentId} className="border rounded px-3 py-1 hover:bg-gray-50 disabled:opacity-40">发布</button>
-        <button onClick={archive} disabled={!currentId} className="border rounded px-3 py-1 hover:bg-gray-50 disabled:opacity-40">归档</button>
-        <button onClick={cloneVersion} disabled={!currentId} className="border rounded px-3 py-1 hover:bg-gray-50 disabled:opacity-40">克隆版本</button>
-        {message && <span className="text-sm text-green-600">{message}</span>}
-      </div>
+          <Select
+            placeholder="加载已有模板"
+            style={{ width: 260 }}
+            value={currentId ?? undefined}
+            onChange={(v) => void load(Number(v))}
+            options={templates.map((t) => ({
+              value: t.id,
+              label: `${t.name} v${t.version}（${STATUS_LABEL[t.status] ?? t.status}）`,
+            }))}
+          />
+          <Button type="primary" icon={<SaveOutlined />} onClick={() => void save()}>
+            保存模板
+          </Button>
+          <Button icon={<FileAddOutlined />} onClick={reset}>
+            新建
+          </Button>
+          <Space size={6}>
+            <Typography.Text type="secondary">灰度%</Typography.Text>
+            <InputNumber min={0} max={100} value={grayInput} onChange={(v) => setGrayInput(Number(v ?? 0))} style={{ width: 80 }} />
+          </Space>
+          <Button icon={<CloudUploadOutlined />} disabled={!currentId} onClick={() => void publish()}>
+            发布
+          </Button>
+          <Button icon={<InboxOutlined />} disabled={!currentId} onClick={() => void archive()}>
+            归档
+          </Button>
+          <Button icon={<CopyOutlined />} disabled={!currentId} onClick={() => void cloneVersion()}>
+            克隆版本
+          </Button>
+          {currentId && <Tag color="blue">当前：#{currentId}</Tag>}
+        </Space>
+      </Card>
 
-      <div className="flex gap-4">
-        <div className="w-40 border rounded p-3 space-y-2">
-          <div className="text-sm font-semibold mb-2">节点面板</div>
-          {(["start", "llm", "tool", "condition", "subgraph", "loop"] as FlowNodeType[]).map((t) => (
-            <button
-              key={t}
-              onClick={() => addNode(t)}
-              className="w-full border rounded px-2 py-1 text-left hover:bg-gray-50"
-            >
-              {NODE_LABEL[t]}
-            </button>
-          ))}
-          <div className="text-xs text-gray-500 pt-2">点击添加节点，拖拽手柄连线。</div>
-        </div>
-
-        <div className="flex-1 border rounded" style={{ height: 520 }}>
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
-            onNodeClick={(_, node) => setSelectedId(node.id)}
-            nodeTypes={nodeTypes}
-            fitView
+      <Row gutter={12}>
+        <Col flex="150px">
+          <Card
+            size="small"
+            title="节点面板"
+            styles={{ body: { padding: 12 } }}
           >
-            <Background />
-            <Controls />
-          </ReactFlow>
-        </div>
+            <Space direction="vertical" size={8} style={{ width: "100%" }}>
+              {(["start", "llm", "tool", "condition", "subgraph", "loop"] as FlowNodeType[]).map((t) => (
+                <Button key={t} block onClick={() => addNode(t)}>
+                  {NODE_LABEL[t]}
+                </Button>
+              ))}
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                点击添加节点，拖拽手柄连线。
+              </Typography.Text>
+            </Space>
+          </Card>
+        </Col>
 
-        <div className="w-72 border rounded p-3 space-y-2 overflow-auto" style={{ height: 520 }}>
-          <div className="text-sm font-semibold">节点配置</div>
-          {!selected && <div className="text-xs text-gray-500">选中画布中的节点进行配置</div>}
-          {selected && (
-            <NodeConfigPanel node={selected} onPatchNode={patchNode} onPatchConfig={patchConfig} />
-          )}
-        </div>
-      </div>
+        <Col flex="auto">
+          <Card size="small" styles={{ body: { padding: 0, height: 520 } }}>
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              onNodesChange={onNodesChange}
+              onEdgesChange={onEdgesChange}
+              onConnect={onConnect}
+              onNodeClick={(_, node) => setSelectedId(node.id)}
+              nodeTypes={nodeTypes}
+              fitView
+            >
+              <Background />
+              <Controls />
+            </ReactFlow>
+          </Card>
+        </Col>
 
-      <div className="border rounded p-3 space-y-2">
-        <div className="font-semibold text-sm">试运行当前画布</div>
-        <div className="flex gap-2">
-          <input
+        <Col flex="320px">
+          <Card
+            size="small"
+            title="节点配置"
+            styles={{ body: { height: 480, overflow: "auto", padding: 12 } }}
+          >
+            {!selected && (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                选中画布中的节点进行配置
+              </Typography.Text>
+            )}
+            {selected && (
+              <NodeConfigPanel node={selected} onPatchNode={patchNode} onPatchConfig={patchConfig} />
+            )}
+          </Card>
+        </Col>
+      </Row>
+
+      <Card size="small" title="试运行当前画布">
+        <div style={{ display: "flex", gap: 8 }}>
+          <Input
             value={runQuery}
             onChange={(e) => setRunQuery(e.target.value)}
             placeholder="输入提问 / 触发词"
-            className="border rounded px-2 py-1 flex-1"
+            onPressEnter={() => void run()}
           />
-          <button onClick={run} className="bg-green-600 text-white rounded px-3 py-1">运行</button>
+          <Button type="primary" icon={<PlayCircleOutlined />} loading={running} onClick={() => void run()}>
+            运行
+          </Button>
         </div>
-        <pre className="text-xs bg-gray-50 border rounded p-2 h-40 overflow-auto">
+        <Divider style={{ margin: "10px 0" }} />
+        <pre
+          style={{
+            margin: 0,
+            fontSize: 12,
+            background: "#fafafa",
+            border: "1px solid #f0f0f0",
+            borderRadius: 6,
+            padding: 10,
+            height: 150,
+            overflow: "auto",
+            whiteSpace: "pre-wrap",
+            wordBreak: "break-word",
+          }}
+        >
           {runLogs.length ? runLogs.join("\n") : "暂无执行事件"}
         </pre>
-      </div>
-    </div>
+      </Card>
+    </Space>
   );
 }

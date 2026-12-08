@@ -12,7 +12,9 @@ export default defineConfig({
       // 若在宿主机本地 `npm run dev`，改回 http://localhost:8080。
       "/api": {
         target: "http://backend:8080",
-        changeOrigin: true,
+        // 保持 Host 为 localhost:5173：否则后端 307 重定向会把内部服务名
+        // （http://backend:8080/...）写进 Location，浏览器解析不到而请求失败。
+        changeOrigin: false,
       },
     },
   },

@@ -4,21 +4,37 @@
 // See the LICENSE file in the project root for license information.
 
 import { useEffect, useState } from "react";
+import {
+  App,
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Form,
+  Input,
+  InputNumber,
+  Select,
+  Space,
+  Table,
+  Tag,
+} from "antd";
+import type { ColumnsType } from "antd/es/table";
+import { SaveOutlined, UserAddOutlined, SafetyOutlined } from "@ant-design/icons";
 import { api } from "../lib/api";
 import type { RbacGrant, RbacRole, RbacUser } from "../types";
 
 export function RbacAdmin() {
+  const { message } = App.useApp();
   const [users, setUsers] = useState<RbacUser[]>([]);
   const [roles, setRoles] = useState<RbacRole[]>([]);
   const [grants, setGrants] = useState<RbacGrant[]>([]);
 
-  const [username, setUsername] = useState("");
-  const [displayName, setDisplayName] = useState("");
   const [selectedRoles, setSelectedRoles] = useState<Record<string, string[]>>({});
-  const [grantRole, setGrantRole] = useState("");
-  const [grantServer, setGrantServer] = useState("");
-  const [grantTool, setGrantTool] = useState("");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState<string | null>(null);
+
+  const [userForm] = Form.useForm<{ username: string; display_name?: string }>();
+  const [grantForm] = Form.useForm<{ role_code: string; server_id?: number; tool_name: string }>();
 
   const load = async () => {
     const [u, r, g] = await Promise.all([
@@ -33,15 +49,15 @@ export function RbacAdmin() {
   };
 
   useEffect(() => {
-    load().catch((e) => setError(String(e)));
+    load().catch((e) => setError(e?.response?.data?.detail ?? String(e)));
   }, []);
 
-  const createUser = async () => {
+  const createUser = async (values: { username: string; display_name?: string }) => {
     setError("");
     try {
-      await api.post("/rbac/users", { username, display_name: displayName });
-      setUsername("");
-      setDisplayName("");
+      await api.post("/rbac/users", { username: values.username, display_name: values.display_name ?? "" });
+      message.success(`已创建用户 ${values.username}`);
+      userForm.resetFields();
       await load();
     } catch (e: any) {
       setError(e?.response?.data?.detail ?? String(e));
@@ -50,118 +66,147 @@ export function RbacAdmin() {
 
   const assignRoles = async (name: string) => {
     setError("");
+    setSaving(name);
     try {
       await api.post(`/rbac/users/${name}/roles`, { roles: selectedRoles[name] ?? [] });
+      message.success(`${name} 的角色已保存`);
       await load();
     } catch (e: any) {
       setError(e?.response?.data?.detail ?? String(e));
+    } finally {
+      setSaving(null);
     }
   };
 
-  const createGrant = async () => {
+  const createGrant = async (values: { role_code: string; server_id?: number; tool_name: string }) => {
     setError("");
     try {
       await api.post("/rbac/grants", {
-        role_code: grantRole,
-        server_id: grantServer ? Number(grantServer) : null,
-        tool_name: grantTool,
+        role_code: values.role_code,
+        server_id: values.server_id ?? null,
+        tool_name: values.tool_name,
       });
-      setGrantRole("");
-      setGrantServer("");
-      setGrantTool("");
+      message.success("已新增工具授权");
+      grantForm.resetFields(["server_id", "tool_name"]);
       await load();
     } catch (e: any) {
       setError(e?.response?.data?.detail ?? String(e));
     }
   };
 
-  const toggleRole = (name: string, code: string) => {
-    const cur = selectedRoles[name] ?? [];
-    const next = cur.includes(code) ? cur.filter((r) => r !== code) : [...cur, code];
-    setSelectedRoles((prev) => ({ ...prev, [name]: next }));
-  };
+  const userColumns: ColumnsType<RbacUser> = [
+    {
+      title: "用户",
+      dataIndex: "username",
+      width: 180,
+      render: (v: string, row) => (
+        <Space size={6}>
+          <span>{v}</span>
+          {row.display_name && <Tag>{row.display_name}</Tag>}
+        </Space>
+      ),
+    },
+    {
+      title: "角色",
+      render: (_, row) => (
+        <Checkbox.Group
+          value={selectedRoles[row.username] ?? []}
+          onChange={(vals) =>
+            setSelectedRoles((prev) => ({ ...prev, [row.username]: vals as string[] }))
+          }
+          options={roles.map((r) => ({ label: r.code, value: r.code }))}
+        />
+      ),
+    },
+    {
+      title: "操作",
+      width: 130,
+      render: (_, row) => (
+        <Button
+          size="small"
+          icon={<SaveOutlined />}
+          loading={saving === row.username}
+          onClick={() => void assignRoles(row.username)}
+        >
+          保存角色
+        </Button>
+      ),
+    },
+  ];
+
+  const grantColumns: ColumnsType<RbacGrant> = [
+    { title: "角色", dataIndex: "role_code", width: 160, render: (v: string) => <Tag color="blue">{v}</Tag> },
+    {
+      title: "Server",
+      dataIndex: "server_id",
+      width: 110,
+      render: (v: number | null) => (v == null ? <Tag>全局</Tag> : v),
+    },
+    { title: "工具", dataIndex: "tool_name", render: (v: string) => <code>{v}</code> },
+  ];
 
   return (
-    <div className="p-6 space-y-8">
-      <h2 className="text-xl font-bold">RBAC 权限管理</h2>
-      {error && <div className="text-red-600 text-sm">{error}</div>}
+    <Space direction="vertical" size={16} style={{ width: "100%" }}>
+      {error && <Alert type="error" showIcon message={error} closable onClose={() => setError("")} />}
 
-      <section className="border rounded p-4 space-y-3">
-        <h3 className="font-semibold">新增用户</h3>
-        <div className="grid grid-cols-3 gap-3">
-          <input placeholder="用户名" value={username} onChange={(e) => setUsername(e.target.value)} />
-          <input placeholder="显示名" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-          <button onClick={createUser} className="bg-blue-600 text-white rounded px-3 py-2">创建</button>
-        </div>
-      </section>
+      <Card size="small" title="新增用户">
+        <Form form={userForm} layout="inline" onFinish={createUser}>
+          <Form.Item name="username" rules={[{ required: true, message: "请输入用户名" }]}>
+            <Input placeholder="用户名" style={{ width: 180 }} />
+          </Form.Item>
+          <Form.Item name="display_name">
+            <Input placeholder="显示名（可选）" style={{ width: 200 }} />
+          </Form.Item>
+          <Form.Item>
+            <Button type="primary" htmlType="submit" icon={<UserAddOutlined />}>
+              创建
+            </Button>
+          </Form.Item>
+        </Form>
+      </Card>
 
-      <section className="border rounded p-4">
-        <h3 className="font-semibold mb-3">用户与角色</h3>
-        <table className="w-full text-sm">
-          <thead>
-            <tr>
-              <th className="border p-2">用户</th>
-              <th className="border p-2">角色</th>
-              <th className="border p-2">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((u) => (
-              <tr key={u.id}>
-                <td className="border p-2">{u.username}</td>
-                <td className="border p-2">
-                  {roles.map((r) => (
-                    <label key={r.code} className="mr-3">
-                      <input
-                        type="checkbox"
-                        checked={(selectedRoles[u.username] ?? []).includes(r.code)}
-                        onChange={() => toggleRole(u.username, r.code)}
-                      />{" "}
-                      {r.code}
-                    </label>
-                  ))}
-                </td>
-                <td className="border p-2">
-                  <button onClick={() => assignRoles(u.username)}>保存角色</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+      <Card size="small" title={`用户与角色（${users.length}）`}>
+        <Table<RbacUser>
+          rowKey="id"
+          size="small"
+          columns={userColumns}
+          dataSource={users}
+          pagination={false}
+          scroll={{ x: 700 }}
+        />
+      </Card>
 
-      <section className="border rounded p-4 space-y-3">
-        <h3 className="font-semibold">新增工具授权</h3>
-        <div className="grid grid-cols-4 gap-3">
-          <select value={grantRole} onChange={(e) => setGrantRole(e.target.value)}>
-            <option value="">选择角色</option>
-            {roles.map((r) => (
-              <option key={r.code} value={r.code}>{r.code}</option>
-            ))}
-          </select>
-          <input placeholder="Server ID（留空全局）" value={grantServer} onChange={(e) => setGrantServer(e.target.value)} />
-          <input placeholder="工具名" value={grantTool} onChange={(e) => setGrantTool(e.target.value)} />
-          <button onClick={createGrant} className="bg-blue-600 text-white rounded px-3 py-2">授权</button>
-        </div>
-        <table className="w-full text-sm mt-3">
-          <thead>
-            <tr>
-              <th className="border p-2">角色</th>
-              <th className="border p-2">Server</th>
-              <th className="border p-2">工具</th>
-            </tr>
-          </thead>
-          <tbody>
-            {grants.map((g) => (
-              <tr key={g.id}>
-                <td className="border p-2">{g.role_code}</td>
-                <td className="border p-2">{g.server_id ?? "全局"}</td>
-                <td className="border p-2">{g.tool_name}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-    </div>
+      <Card size="small" title="新增工具授权">
+        <Form form={grantForm} layout="inline" onFinish={createGrant}>
+          <Form.Item name="role_code" rules={[{ required: true, message: "请选择角色" }]}>
+            <Select
+              placeholder="选择角色"
+              style={{ width: 180 }}
+              options={roles.map((r) => ({ value: r.code, label: `${r.code}（${r.name}）` }))}
+            />
+          </Form.Item>
+          <Form.Item name="server_id" tooltip="留空表示全局生效">
+            <InputNumber placeholder="Server ID（留空全局）" style={{ width: 190 }} min={1} />
+          </Form.Item>
+          <Form.Item name="tool_name" rules={[{ required: true, message: "请输入工具名" }]}>
+            <Input placeholder="工具名，如 calc" style={{ width: 200 }} />
+          </Form.Item>
+          <Form.Item>
+            <Button type="primary" htmlType="submit" icon={<SafetyOutlined />}>
+              授权
+            </Button>
+          </Form.Item>
+        </Form>
+
+        <Table<RbacGrant>
+          rowKey="id"
+          size="small"
+          style={{ marginTop: 12 }}
+          columns={grantColumns}
+          dataSource={grants}
+          pagination={false}
+        />
+      </Card>
+    </Space>
   );
 }

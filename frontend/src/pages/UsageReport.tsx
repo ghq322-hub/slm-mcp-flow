@@ -4,24 +4,54 @@
 // See the LICENSE file in the project root for license information.
 
 import { useEffect, useState } from "react";
+import {
+  App,
+  Button,
+  Card,
+  Col,
+  Divider,
+  InputNumber,
+  Progress,
+  Row,
+  Segmented,
+  Space,
+  Statistic,
+  Table,
+  Tag,
+  Typography,
+} from "antd";
+import type { ColumnsType } from "antd/es/table";
+import { DeleteOutlined, SaveOutlined } from "@ant-design/icons";
 import { api } from "../lib/api";
 import type { QuotaOverride, QuotaSnapshot, UsageRecord, UsageSummary } from "../types";
 
+type GroupBy = "day" | "user" | "tool";
+
+const fmtLimit = (v: number) => (v < 0 ? "不限" : String(v));
+
+function usagePercent(used: number, limit: number) {
+  if (limit < 0) return 0;
+  if (limit === 0) return 100;
+  return Math.min(100, Math.round((used / limit) * 100));
+}
+
 export function UsageReport() {
+  const { message } = App.useApp();
   const [summary, setSummary] = useState<UsageSummary | null>(null);
   const [records, setRecords] = useState<UsageRecord[]>([]);
   const [quota, setQuota] = useState<QuotaSnapshot | null>(null);
-  const [groupBy, setGroupBy] = useState<"day" | "user" | "tool">("day");
+  const [groupBy, setGroupBy] = useState<GroupBy>("day");
   const [override, setOverride] = useState<QuotaOverride | null>(null);
-  const [callsInput, setCallsInput] = useState("");
-  const [tokensInput, setTokensInput] = useState("");
-  const [rateInput, setRateInput] = useState("");
+  const [callsInput, setCallsInput] = useState<number | null>(null);
+  const [tokensInput, setTokensInput] = useState<number | null>(null);
+  const [rateInput, setRateInput] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const fillOverride = (o: QuotaOverride | null) => {
     setOverride(o);
-    setCallsInput(o?.daily_calls == null ? "" : String(o.daily_calls));
-    setTokensInput(o?.daily_tokens == null ? "" : String(o.daily_tokens));
-    setRateInput(o?.rate_per_minute == null ? "" : String(o.rate_per_minute));
+    setCallsInput(o?.daily_calls ?? null);
+    setTokensInput(o?.daily_tokens ?? null);
+    setRateInput(o?.rate_per_minute ?? null);
   };
 
   const load = async () => {
@@ -37,168 +67,189 @@ export function UsageReport() {
     fillOverride(o.data[0] ?? null);
   };
 
-  const toLimit = (v: string): number | null => (v.trim() === "" ? null : Number(v));
+  useEffect(() => {
+    load().catch(() => undefined);
+  }, [groupBy]);
 
   const saveOverride = async () => {
-    const body = {
-      daily_calls: toLimit(callsInput),
-      daily_tokens: toLimit(tokensInput),
-      rate_per_minute: toLimit(rateInput),
-    };
-    const res = await api.put<QuotaOverride>("/quota/overrides", body);
-    fillOverride(res.data);
-    await load();
+    setSaving(true);
+    try {
+      const res = await api.put<QuotaOverride>("/quota/overrides", {
+        daily_calls: callsInput,
+        daily_tokens: tokensInput,
+        rate_per_minute: rateInput,
+      });
+      fillOverride(res.data);
+      message.success("配额覆盖已保存");
+      await load();
+    } catch (e: any) {
+      message.error(e?.response?.data?.detail ?? String(e));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const clearOverride = async () => {
     if (!override) return;
     await api.delete(`/quota/overrides/${override.tenant_id}`);
     fillOverride(null);
+    message.success("已恢复继承全局配额");
     await load();
   };
 
-  useEffect(() => {
-    load().catch(() => undefined);
-  }, [groupBy]);
+  const groupColumns: ColumnsType<{ key: string; total_tokens: number; cost: string }> = [
+    { title: "分组", dataIndex: "key" },
+    { title: "tokens", dataIndex: "total_tokens", align: "right" },
+    { title: "成本", dataIndex: "cost", align: "right", render: (v: string) => `¥${v}` },
+  ];
 
-  const fmtLimit = (v: number) => (v < 0 ? "不限" : String(v));
+  const recordColumns: ColumnsType<UsageRecord> = [
+    {
+      title: "时间",
+      dataIndex: "created_at",
+      width: 170,
+      render: (v: string) => <Typography.Text type="secondary">{v?.replace("T", " ")}</Typography.Text>,
+    },
+    { title: "用户", dataIndex: "user_id", width: 120, render: (v) => v ?? "—" },
+    {
+      title: "模型 / 工具",
+      width: 200,
+      render: (_, r) => (r.tool_name ? <Tag color="green">{r.tool_name}</Tag> : <Tag>{r.model ?? "—"}</Tag>),
+    },
+    { title: "输入", dataIndex: "prompt_tokens", align: "right", width: 100 },
+    { title: "输出", dataIndex: "completion_tokens", align: "right", width: 100 },
+    { title: "成本", dataIndex: "cost", align: "right", width: 100, render: (v: string) => `¥${v}` },
+  ];
 
   return (
-    <div className="p-6 space-y-6">
-      <h2 className="text-xl font-bold">成本与用量报表</h2>
-
-      <div className="grid grid-cols-4 gap-4">
-        <div className="border rounded p-4">
-          <div className="text-sm text-gray-500">记录数</div>
-          <div className="text-2xl font-bold">{summary?.total_records ?? 0}</div>
-        </div>
-        <div className="border rounded p-4">
-          <div className="text-sm text-gray-500">输入 tokens</div>
-          <div className="text-2xl font-bold">{summary?.total_prompt_tokens ?? 0}</div>
-        </div>
-        <div className="border rounded p-4">
-          <div className="text-sm text-gray-500">输出 tokens</div>
-          <div className="text-2xl font-bold">{summary?.total_completion_tokens ?? 0}</div>
-        </div>
-        <div className="border rounded p-4">
-          <div className="text-sm text-gray-500">总成本</div>
-          <div className="text-2xl font-bold">¥{summary?.total_cost ?? "0"}</div>
-        </div>
-      </div>
+    <Space direction="vertical" size={16} style={{ width: "100%" }}>
+      <Row gutter={[12, 12]}>
+        <Col xs={12} md={6}>
+          <Card size="small">
+            <Statistic title="记录数" value={summary?.total_records ?? 0} />
+          </Card>
+        </Col>
+        <Col xs={12} md={6}>
+          <Card size="small">
+            <Statistic title="输入 tokens" value={summary?.total_prompt_tokens ?? 0} />
+          </Card>
+        </Col>
+        <Col xs={12} md={6}>
+          <Card size="small">
+            <Statistic title="输出 tokens" value={summary?.total_completion_tokens ?? 0} />
+          </Card>
+        </Col>
+        <Col xs={12} md={6}>
+          <Card size="small">
+            <Statistic title="总成本" value={summary?.total_cost ?? "0"} prefix="¥" precision={4} />
+          </Card>
+        </Col>
+      </Row>
 
       {quota && (
-        <div className="border rounded p-4 space-y-2">
-          <div className="font-semibold">当日配额（{quota.date}）</div>
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              调用次数：已用 {quota.used.calls} / 上限 {fmtLimit(quota.limits.daily_calls)}
-              （剩余 {fmtLimit(quota.remaining.calls)}）
-            </div>
-            <div>
-              Token 总量：已用 {quota.used.tokens} / 上限 {fmtLimit(quota.limits.daily_tokens)}
-              （剩余 {fmtLimit(quota.remaining.tokens)}）
-            </div>
-          </div>
-        </div>
+        <Card size="small" title={`当日配额（${quota.date}）`}>
+          <Row gutter={24}>
+            <Col xs={24} md={12}>
+              <Typography.Text type="secondary">调用次数</Typography.Text>
+              <Progress
+                percent={usagePercent(quota.used.calls, quota.limits.daily_calls)}
+                status={quota.limits.daily_calls >= 0 && quota.used.calls >= quota.limits.daily_calls ? "exception" : "active"}
+                format={() => `${quota.used.calls} / ${fmtLimit(quota.limits.daily_calls)}`}
+              />
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                剩余 {fmtLimit(quota.remaining.calls)}
+              </Typography.Text>
+            </Col>
+            <Col xs={24} md={12}>
+              <Typography.Text type="secondary">Token 总量</Typography.Text>
+              <Progress
+                percent={usagePercent(quota.used.tokens, quota.limits.daily_tokens)}
+                status={
+                  quota.limits.daily_tokens >= 0 && quota.used.tokens >= quota.limits.daily_tokens
+                    ? "exception"
+                    : "active"
+                }
+                format={() => `${quota.used.tokens} / ${fmtLimit(quota.limits.daily_tokens)}`}
+              />
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                剩余 {fmtLimit(quota.remaining.tokens)}
+              </Typography.Text>
+            </Col>
+          </Row>
+        </Card>
       )}
 
-      <div className="border rounded p-4 space-y-3">
-        <div className="font-semibold">租户配额覆盖</div>
-        <p className="text-xs text-gray-500">留空表示继承全局默认；-1 表示不限。仅作用于当前租户。</p>
-        <div className="grid grid-cols-3 gap-4 text-sm">
-          <label className="space-y-1">
-            <span className="text-gray-500">每日调用上限</span>
-            <input
-              type="number"
-              value={callsInput}
-              onChange={(e) => setCallsInput(e.target.value)}
-              className="border rounded px-2 py-1 w-full"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-gray-500">每日 Token 上限</span>
-            <input
-              type="number"
-              value={tokensInput}
-              onChange={(e) => setTokensInput(e.target.value)}
-              className="border rounded px-2 py-1 w-full"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-gray-500">每分钟请求上限</span>
-            <input
-              type="number"
-              value={rateInput}
-              onChange={(e) => setRateInput(e.target.value)}
-              className="border rounded px-2 py-1 w-full"
-            />
-          </label>
-        </div>
-        <div className="flex gap-2">
-          <button onClick={saveOverride} className="border rounded px-3 py-1 hover:bg-gray-50">
-            保存覆盖
-          </button>
-          {override && (
-            <button onClick={clearOverride} className="border rounded px-3 py-1 hover:bg-gray-50">
-              清除覆盖（继承全局）
-            </button>
-          )}
-        </div>
-      </div>
+      <Card size="small" title="租户配额覆盖">
+        <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 12 }}>
+          留空表示继承全局默认；-1 表示不限。仅作用于当前租户。
+        </Typography.Paragraph>
+        <Space size={16} wrap align="end">
+          <Space direction="vertical" size={4}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              每日调用上限
+            </Typography.Text>
+            <InputNumber value={callsInput} onChange={setCallsInput} style={{ width: 180 }} placeholder="继承全局" />
+          </Space>
+          <Space direction="vertical" size={4}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              每日 Token 上限
+            </Typography.Text>
+            <InputNumber value={tokensInput} onChange={setTokensInput} style={{ width: 180 }} placeholder="继承全局" />
+          </Space>
+          <Space direction="vertical" size={4}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              每分钟请求上限
+            </Typography.Text>
+            <InputNumber value={rateInput} onChange={setRateInput} style={{ width: 180 }} placeholder="继承全局" />
+          </Space>
+          <Space>
+            <Button type="primary" icon={<SaveOutlined />} loading={saving} onClick={() => void saveOverride()}>
+              保存覆盖
+            </Button>
+            {override && (
+              <Button danger icon={<DeleteOutlined />} onClick={() => void clearOverride()}>
+                清除覆盖（继承全局）
+              </Button>
+            )}
+          </Space>
+        </Space>
+      </Card>
 
-      <div className="flex items-center gap-3">
-        <span>分组维度</span>
-        <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as any)}>
-          <option value="day">按天</option>
-          <option value="user">按用户</option>
-          <option value="tool">按工具/模型</option>
-        </select>
-      </div>
+      <Card
+        size="small"
+        title="用量分组"
+        extra={
+          <Segmented
+            size="small"
+            value={groupBy}
+            onChange={(v) => setGroupBy(v as GroupBy)}
+            options={[
+              { value: "day", label: "按天" },
+              { value: "user", label: "按用户" },
+              { value: "tool", label: "按工具/模型" },
+            ]}
+          />
+        }
+      >
+        <Table
+          rowKey="key"
+          size="small"
+          columns={groupColumns}
+          dataSource={summary?.by_group ?? []}
+          pagination={false}
+        />
+      </Card>
 
-      <table className="w-full text-sm border-collapse">
-        <thead>
-          <tr>
-            <th className="border p-2">分组</th>
-            <th className="border p-2">tokens</th>
-            <th className="border p-2">成本</th>
-          </tr>
-        </thead>
-        <tbody>
-          {(summary?.by_group ?? []).map((g) => (
-            <tr key={g.key}>
-              <td className="border p-2">{g.key}</td>
-              <td className="border p-2">{g.total_tokens}</td>
-              <td className="border p-2">¥{g.cost}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      <h3 className="font-semibold">最近明细</h3>
-      <table className="w-full text-sm border-collapse">
-        <thead>
-          <tr>
-            <th className="border p-2">时间</th>
-            <th className="border p-2">用户</th>
-            <th className="border p-2">模型/工具</th>
-            <th className="border p-2">输入</th>
-            <th className="border p-2">输出</th>
-            <th className="border p-2">成本</th>
-          </tr>
-        </thead>
-        <tbody>
-          {records.map((r) => (
-            <tr key={r.id}>
-              <td className="border p-2">{r.created_at}</td>
-              <td className="border p-2">{r.user_id ?? "-"}</td>
-              <td className="border p-2">{r.tool_name ?? r.model}</td>
-              <td className="border p-2">{r.prompt_tokens}</td>
-              <td className="border p-2">{r.completion_tokens}</td>
-              <td className="border p-2">¥{r.cost}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+      <Card size="small" title="最近明细">
+        <Table<UsageRecord>
+          rowKey="id"
+          size="small"
+          columns={recordColumns}
+          dataSource={records}
+          pagination={{ pageSize: 10, showSizeChanger: false }}
+          scroll={{ x: 900 }}
+        />
+      </Card>
+    </Space>
   );
 }
